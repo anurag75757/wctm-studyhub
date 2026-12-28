@@ -2,29 +2,11 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   BookOpen, Compass, Calendar, LayoutDashboard, LogOut, Sun, Moon,
   FileText, Download, Eye, ShieldCheck, Lock, ExternalLink, Plus,
-  Trash2, CheckCircle2, Clock, Sparkles, GraduationCap, Users,
-  Settings, Database, Search, Filter, ChevronRight, X, Award,
-  Briefcase, Code2, AlertCircle, Copy, Check, ArrowUpRight, Menu
+  Trash2, CheckCircle2, Sparkles, GraduationCap, Settings, Database,
+  Search, X, AlertCircle, Copy, Check, ArrowUpRight, Menu
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
-
-// ==========================================
-// INITIAL MOCK DATA (Replace with Supabase later)
-// ==========================================
-const INITIAL_RESOURCES = [
-  // BCA Semester 2
-  { id: 'r1', course: 'BCA', branch: 'General', semester: 2, type: 'Syllabus', subject: 'Data Structures using C', code: 'BCA-201', session: '2025-26', title: 'MDU BCA Sem 2 Official Syllabus Template', pages: 12, size: '1.2 MB' },
-  { id: 'r2', course: 'BCA', branch: 'General', semester: 2, type: 'PYQ', subject: 'Data Structures using C', code: 'BCA-201', session: '2024-25', title: 'End-Sem Question Paper (Placeholder)', pages: 4, size: '480 KB' },
-  { id: 'r3', course: 'BCA', branch: 'General', semester: 2, type: 'Sample Paper', subject: 'Web Designing (HTML/CSS/JS)', code: 'BCA-202', session: '2025-26', title: 'Mid-Term Practice Set 1', pages: 5, size: '620 KB' },
-  { id: 'r4', course: 'BCA', branch: 'General', semester: 2, type: 'Important Questions', subject: 'Logical Organization of Computers', code: 'BCA-203', session: '2025-26', title: 'Top 25 Unit-wise Questions', pages: 7, size: '840 KB' },
-  // BTech CSE Semester 4
-  { id: 'r5', course: 'BTech', branch: 'CSE', semester: 4, type: 'Syllabus', subject: 'Operating Systems', code: 'ESC-CSE-202', session: '2025-26', title: 'BTech CSE Sem 4 OS Syllabus', pages: 10, size: '950 KB' },
-  { id: 'r6', course: 'BTech', branch: 'CSE', semester: 4, type: 'PYQ', subject: 'Design & Analysis of Algorithms', code: 'PCC-CSE-204', session: '2024-25', title: 'DAA Previous Year Paper (Placeholder)', pages: 3, size: '410 KB' },
-  { id: 'r7', course: 'BTech', branch: 'CSE', semester: 4, type: 'Important Questions', subject: 'Database Management Systems', code: 'PCC-CSE-206', session: '2025-26', title: 'SQL & Normalization Question Bank', pages: 8, size: '1.1 MB' },
-  // BBA Semester 2
-  { id: 'r8', course: 'BBA', branch: 'General', semester: 2, type: 'Syllabus', subject: 'Financial Accounting', code: 'BBA-201', session: '2025-26', title: 'BBA Sem 2 Accounting Syllabus', pages: 9, size: '780 KB' },
-  { id: 'r9', course: 'BBA', branch: 'General', semester: 2, type: 'PYQ', subject: 'Macro Economics', code: 'BBA-202', session: '2024-25', title: 'Macro Economics End-Sem PYQ (Placeholder)', pages: 3, size: '390 KB' },
-];
+import PendingUpdatesTab from './components/PendingUpdatesTab';
 
 const INITIAL_ROADMAP = [
   {
@@ -74,10 +56,11 @@ const INITIAL_ROADMAP = [
   }
 ];
 
-const INITIAL_ACCESS_CODES = [
-  { code: 'WCTM-BCA2-2026', course: 'BCA', branch: 'General', semester: 2, used: false },
-  { code: 'WCTM-CSE4-2026', course: 'BTech', branch: 'CSE', semester: 4, used: false },
-  { code: 'WCTM-BBA2-2026', course: 'BBA', branch: 'General', semester: 2, used: false },
+const ACCESS_CODES = [
+  { code: 'WCTM-BCA1-2026', course: 'BCA', branch: 'General', semester: 1 },
+  { code: 'WCTM-BCA2-2026', course: 'BCA', branch: 'General', semester: 2 },
+  { code: 'WCTM-CSE4-2026', course: 'BTech', branch: 'CSE', semester: 4 },
+  { code: 'WCTM-BBA2-2026', course: 'BBA', branch: 'General', semester: 2 },
 ];
 
 const SUPABASE_SQL_BLUEPRINT = `-- WCTM StudyHub - Supabase Schema & RLS Blueprint
@@ -108,11 +91,9 @@ CREATE TABLE resources (
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
--- Enable Row Level Security (RLS)
 ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE resources ENABLE ROW LEVEL SECURITY;
 
--- Strict Student Isolation Policy: Students ONLY see their own course/branch/sem
 CREATE POLICY "Students view own academic resources"
 ON resources FOR SELECT
 USING (
@@ -129,19 +110,17 @@ USING (
   )
 );`;
 
-// ==========================================
-// MAIN APP COMPONENT
-// ==========================================
 export default function App() {
   const [darkMode, setDarkMode] = useState(false);
   const [user, setUser] = useState(null);
+  const [checkingSession, setCheckingSession] = useState(true);
   const [activeTab, setActiveTab] = useState('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   // App State
   const [hubUrl, setHubUrl] = useState('https://opportunity-hub-woad.vercel.app');
-  const [resources, setResources] = useState(INITIAL_RESOURCES);
-  const [accessCodes, setAccessCodes] = useState(INITIAL_ACCESS_CODES);
+  const [resources, setResources] = useState([]);
+  const [loadingResources, setLoadingResources] = useState(false);
   const [previewDoc, setPreviewDoc] = useState(null);
   const [copiedSql, setCopiedSql] = useState(false);
 
@@ -149,66 +128,100 @@ export default function App() {
   const [resFilter, setResFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Study Planner (Saved in localStorage)
+  // Study Planner
   const [tasks, setTasks] = useState(() => {
     const saved = localStorage.getItem('wctm_tasks');
-    return saved ? JSON.parse(saved) : [
-      { id: 1, text: 'Revise Unit 1 Syllabus & Key Definitions', tag: 'High', done: false },
-      { id: 2, text: 'Solve 2024-25 End-Sem PYQ Paper', tag: 'Exam', done: true },
-      { id: 3, text: 'Check 1 internship skill requirement on Opportunity Hub', tag: 'Career', done: false }
-    ];
+    return saved ? JSON.parse(saved) : [];
   });
   const [newTask, setNewTask] = useState('');
 
-  // Auth Form State
+  // Auth State
   const [authMode, setAuthMode] = useState('login');
-  const [regForm, setRegForm] = useState({ name: '', studentCode: '', email: '', accessCode: 'WCTM-BCA2-2026' });
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [regForm, setRegForm] = useState({ name: '', studentCode: '', email: '', password: '', accessCode: '' });
   const [authError, setAuthError] = useState('');
+  const [authSuccess, setAuthSuccess] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
 
   // Admin Add Resource Form
-  const [newRes, setNewRes] = useState({ course: 'BCA', branch: 'General', semester: 2, type: 'Syllabus', subject: '', code: '', title: '' });
-const [pdfFile, setPdfFile] = useState(null);
-const [authEmail, setAuthEmail] = useState('');
-const [authPassword, setAuthPassword] = useState('');
+  const [newRes, setNewRes] = useState({ course: 'BCA', branch: 'General', semester: 1, type: 'Syllabus', subject: '', code: '', title: '' });
+  const [pdfFile, setPdfFile] = useState(null);
+  const [uploading, setUploading] = useState(false);
 
-const [authLoading, setAuthLoading] = useState(false);
+  // Restore existing session on refresh
+  useEffect(() => {
+    async function restoreSession() {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.user) {
+        await loadProfile(session.user);
+      }
+      setCheckingSession(false);
+    }
+    restoreSession();
+  }, []);
+
+  const loadProfile = async (authUser) => {
+    const { data: profile, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', authUser.id)
+      .single();
+
+    if (!error && profile) {
+      setUser({
+        id: authUser.id,
+        email: authUser.email,
+        name: profile.full_name,
+        role: profile.role,
+        course: profile.course,
+        branch: profile.branch,
+        semester: profile.semester,
+        studentCode: profile.student_code,
+      });
+      setActiveTab(profile.role === 'admin' ? 'admin' : 'dashboard');
+    }
+  };
+
   useEffect(() => {
     localStorage.setItem('wctm_tasks', JSON.stringify(tasks));
   }, [tasks]);
-  useEffect(() => {
-    if (!user) return; // <--- Add this line here
-  async function loadResources() {
-    const { data, error } = await supabase
-      .from('resources')
-      .select('*')
-      .order('created_at', { ascending: false });
 
-    if (!error && data && data.length > 0) {
-      setResources(data.map(r => ({
-        id: r.id,
-        course: r.course,
-        branch: r.branch,
-        semester: r.semester,
-        type: r.resource_type,
-        subject: r.subject,
-        code: r.subject_code,
-        session: r.session,
-        title: r.title,
-        fileUrl: r.file_url,
-        pages: 'PDF',
-        size: 'Supabase'
-      })));
+  useEffect(() => {
+    if (!user) return;
+    async function loadResources() {
+      setLoadingResources(true);
+      const { data, error } = await supabase
+        .from('resources')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (!error && data) {
+        setResources(data.map(r => ({
+          id: r.id,
+          course: r.course,
+          branch: r.branch,
+          semester: r.semester,
+          type: r.resource_type,
+          subject: r.subject,
+          code: r.subject_code,
+          session: r.session,
+          title: r.title,
+          fileUrl: r.file_url,
+          pages: 'PDF',
+          size: 'Verified'
+        })));
+      }
+      setLoadingResources(false);
     }
-  }
-  loadResources();
-}, [user]);
+    loadResources();
+  }, [user]);
 
   useEffect(() => {
     if (darkMode) document.documentElement.classList.add('dark');
     else document.documentElement.classList.remove('dark');
   }, [darkMode]);
 
-  // Strict Filtering for Logged-in Student
   const studentResources = useMemo(() => {
     if (!user) return [];
     if (user.role === 'admin') return resources;
@@ -234,71 +247,74 @@ const [authLoading, setAuthLoading] = useState(false);
     if (user.role === 'admin') return INITIAL_ROADMAP;
     return INITIAL_ROADMAP.filter(op => op.course === user.course);
   }, [user]);
-const handleSupabaseLogin = async (e) => {
-  e.preventDefault();
-  setAuthError('');
-  setAuthLoading(true);
 
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email: authEmail,
-    password: authPassword,
-  });
-
-  if (error) {
-    setAuthError(error.message);
-    setAuthLoading(false);
-    return;
-  }
-
-  const { data: profile, error: profileError } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', data.user.id)
-    .single();
-
-  if (profileError || !profile) {
-    setAuthError('Profile not found. Contact Admin.');
-    setAuthLoading(false);
-    return;
-  }
-
-  setUser({
-    id: data.user.id,
-    email: data.user.email,
-    name: profile.full_name,
-    role: profile.role,
-    course: profile.course,
-    branch: profile.branch,
-    semester: profile.semester,
-    studentCode: profile.student_code,
-  });
-  setActiveTab(profile.role === 'admin' ? 'admin' : 'dashboard');
-  setAuthLoading(false);
-};
-  const handleQuickLogin = (preset) => {
-    setAuthError('');
-    setUser(preset);
-    setActiveTab(preset.role === 'admin' ? 'admin' : 'dashboard');
-  };
-
-  const handleRegister = (e) => {
+  const handleSupabaseLogin = async (e) => {
     e.preventDefault();
-    const matchedCode = accessCodes.find(c => c.code.toUpperCase() === regForm.accessCode.trim().toUpperCase());
-    if (!matchedCode) {
-      setAuthError('Invalid WCTM access code. Try WCTM-BCA2-2026 or WCTM-CSE4-2026.');
+    setAuthError('');
+    setAuthSuccess('');
+    setAuthLoading(true);
+
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: authEmail,
+      password: authPassword,
+    });
+
+    if (error) {
+      setAuthError(error.message);
+      setAuthLoading(false);
       return;
     }
-    setUser({
-      name: regForm.name || 'WCTM Student',
-      studentCode: regForm.studentCode || 'WCTM-NEW',
+
+    await loadProfile(data.user);
+    setAuthLoading(false);
+  };
+
+  const handleRegister = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    setAuthSuccess('');
+
+    const matchedCode = ACCESS_CODES.find(c => c.code.toUpperCase() === regForm.accessCode.trim().toUpperCase());
+    if (!matchedCode) {
+      setAuthError('Invalid WCTM access code. Contact your college admin.');
+      return;
+    }
+
+    setAuthLoading(true);
+    const { data, error } = await supabase.auth.signUp({
       email: regForm.email,
-      course: matchedCode.course,
-      branch: matchedCode.branch,
-      semester: matchedCode.semester,
-      role: 'student',
-      verified: true
+      password: regForm.password,
     });
-    setActiveTab('dashboard');
+
+    if (error) {
+      setAuthError(error.message);
+      setAuthLoading(false);
+      return;
+    }
+
+    if (data.user) {
+      const { error: profileError } = await supabase.from('profiles').insert([{
+        id: data.user.id,
+        full_name: regForm.name,
+        student_code: regForm.studentCode,
+        course: matchedCode.course,
+        branch: matchedCode.branch,
+        semester: matchedCode.semester,
+        role: 'student',
+        is_verified: true,
+      }]);
+
+      if (profileError) {
+        setAuthError(profileError.message);
+        setAuthLoading(false);
+        return;
+      }
+
+      setAuthSuccess('Account created! Please check your email to verify (if required) and sign in.');
+      setAuthMode('login');
+      setAuthEmail(regForm.email);
+    }
+    setAuthLoading(false);
   };
 
   const addTask = (e) => {
@@ -316,56 +332,61 @@ const handleSupabaseLogin = async (e) => {
     setTasks(tasks.filter(t => t.id !== id));
   };
 
- const handleAddResource = async (e) => {
-  e.preventDefault();
-  if (!newRes.title || !newRes.subject) return;
+  const handleAddResource = async (e) => {
+    e.preventDefault();
+    if (!newRes.title || !newRes.subject) return;
+    setUploading(true);
 
-  let fileUrl = '';
-  if (pdfFile) {
-    const filePath = `${newRes.course}/${newRes.semester}/${Date.now()}-${pdfFile.name}`;
-    const { error: uploadError } = await supabase.storage
-      .from('academic-pdfs')
-      .upload(filePath, pdfFile);
-    if (uploadError) {
-      alert('Upload failed: ' + uploadError.message);
+    let fileUrl = '';
+    if (pdfFile) {
+      const filePath = `${newRes.course}/${newRes.semester}/${Date.now()}-${pdfFile.name}`;
+      const { error: uploadError } = await supabase.storage
+        .from('academic-pdfs')
+        .upload(filePath, pdfFile);
+      if (uploadError) {
+        alert('Upload failed: ' + uploadError.message);
+        setUploading(false);
+        return;
+      }
+      const { data: urlData } = supabase.storage
+        .from('academic-pdfs')
+        .getPublicUrl(filePath);
+      fileUrl = urlData.publicUrl;
+    }
+
+    const { data: inserted, error: dbError } = await supabase.from('resources').insert([{
+      course: newRes.course,
+      branch: newRes.branch,
+      semester: Number(newRes.semester),
+      resource_type: newRes.type,
+      subject: newRes.subject,
+      subject_code: newRes.code,
+      session: '2025-26',
+      title: newRes.title,
+      file_url: fileUrl,
+      uploaded_by: user.id
+    }]).select().single();
+
+    if (dbError) {
+      alert('Database save failed: ' + dbError.message);
+      setUploading(false);
       return;
     }
-    const { data: urlData } = supabase.storage
-      .from('academic-pdfs')
-      .getPublicUrl(filePath);
-    fileUrl = urlData.publicUrl;
-  }
 
-  const { error: dbError } = await supabase.from('resources').insert([{
-    course: newRes.course,
-    branch: newRes.branch,
-    semester: Number(newRes.semester),
-    resource_type: newRes.type,
-    subject: newRes.subject,
-    subject_code: newRes.code,
-    session: '2025-26',
-    title: newRes.title,
-    file_url: fileUrl
-  }]);
-
-  if (dbError) {
-    alert('Database save failed: ' + dbError.message);
-    return;
-  }
-
-  setResources([{
-    id: 'r' + Date.now(),
-    ...newRes,
-    semester: Number(newRes.semester),
-    session: '2025-26',
-    fileUrl,
-    pages: 'PDF',
-    size: 'Supabase'
-  }, ...resources]);
-  setNewRes({ ...newRes, subject: '', code: '', title: '' });
-  setPdfFile(null);
-  alert('Published to Supabase!');
-};
+    setResources([{
+      id: inserted.id,
+      ...newRes,
+      semester: Number(newRes.semester),
+      session: '2025-26',
+      fileUrl,
+      pages: 'PDF',
+      size: 'Verified'
+    }, ...resources]);
+    setNewRes({ ...newRes, subject: '', code: '', title: '' });
+    setPdfFile(null);
+    setUploading(false);
+    alert('Published live to Supabase!');
+  };
 
   const copySqlToClipboard = () => {
     navigator.clipboard.writeText(SUPABASE_SQL_BLUEPRINT);
@@ -373,7 +394,6 @@ const handleSupabaseLogin = async (e) => {
     setTimeout(() => setCopiedSql(false), 2000);
   };
 
-  // Status Badge Helper
   const getStatusStyle = (status) => {
     if (status === 'Available now') return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300';
     if (status === 'Deadline approaching') return 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300';
@@ -381,8 +401,16 @@ const handleSupabaseLogin = async (e) => {
     return 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300';
   };
 
+  if (checkingSession) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center text-sm text-slate-500">
+        Loading WCTM StudyHub...
+      </div>
+    );
+  }
+
   // ==========================================
-  // LOGIN / ONBOARDING SCREEN
+  // LOGIN / REGISTRATION SCREEN
   // ==========================================
   if (!user) {
     return (
@@ -395,7 +423,6 @@ const handleSupabaseLogin = async (e) => {
         </button>
 
         <div className="w-full max-w-4xl grid md:grid-cols-2 bg-white dark:bg-slate-900 rounded-2xl shadow-xl overflow-hidden border border-slate-200 dark:border-slate-800">
-          {/* Brand Panel */}
           <div className="bg-slate-900 text-white p-8 flex flex-col justify-between">
             <div>
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/20 text-blue-300 text-xs font-semibold mb-6">
@@ -421,89 +448,80 @@ const handleSupabaseLogin = async (e) => {
             </div>
           </div>
 
-          {/* Auth / Quick Demo Panel */}
           <div className="p-8">
             <div className="flex gap-2 mb-6 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
               <button
-                onClick={() => setAuthMode('login')}
+                onClick={() => { setAuthMode('login'); setAuthError(''); setAuthSuccess(''); }}
                 className={`flex-1 py-2 text-sm font-medium rounded-lg transition ${authMode === 'login' ? 'bg-white dark:bg-slate-900 shadow-sm' : 'text-slate-500'}`}
               >
-                Quick Demo Login
+                Sign In
               </button>
               <button
-                onClick={() => setAuthMode('register')}
+                onClick={() => { setAuthMode('register'); setAuthError(''); setAuthSuccess(''); }}
                 className={`flex-1 py-2 text-sm font-medium rounded-lg transition ${authMode === 'register' ? 'bg-white dark:bg-slate-900 shadow-sm' : 'text-slate-500'}`}
               >
                 Register with Code
               </button>
             </div>
 
-            {authMode === 'login' ? (
-              <div className="space-y-3">
-                <form onSubmit={handleSupabaseLogin} className="space-y-2.5 mb-4 pb-4 border-b border-slate-200 dark:border-slate-700">
-  <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">Admin / Verified Student Login</p>
-  <input
-    type="email"
-    required
-    value={authEmail}
-    onChange={e => setAuthEmail(e.target.value)}
-    placeholder="Email address"
-    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent"
-  />
-  <input
-    type="password"
-    required
-    value={authPassword}
-    onChange={e => setAuthPassword(e.target.value)}
-    placeholder="Password"
-    className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent"
-  />
-  {authError && <p className="text-xs text-red-500">{authError}</p>}
-  <button
-    type="submit"
-    disabled={authLoading}
-    className="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-50"
-  >
-    {authLoading ? 'Signing in...' : 'Sign In'}
-  </button>
-</form>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
-                  Select a verified role to preview strict course & semester isolation:
-                </p>
-                {[
-                  { name: 'Aarav Sharma', studentCode: 'WCTM-2025-101', email: 'aarav@wctm.edu', course: 'BCA', branch: 'General', semester: 2, role: 'student', verified: true },
-                  { name: 'Priya Verma', studentCode: 'WCTM-2024-408', email: 'priya@wctm.edu', course: 'BTech', branch: 'CSE', semester: 4, role: 'student', verified: true },
-                  { name: 'Rohan Mehta', studentCode: 'WCTM-2025-212', email: 'rohan@wctm.edu', course: 'BBA', branch: 'General', semester: 2, role: 'student', verified: true },
-                  { name: 'Admin Console', studentCode: 'ADMIN-01', email: 'admin@wctm.edu', course: 'ALL', branch: 'ALL', semester: 0, role: 'admin', verified: true },
-                ].map((preset) => (
-                  <button
-                    key={preset.studentCode}
-                    onClick={() => handleQuickLogin(preset)}
-                    className="w-full p-3.5 text-left rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-500 dark:hover:border-blue-500 hover:bg-blue-50/50 dark:hover:bg-blue-950/30 transition flex items-center justify-between"
-                  >
-                    <div>
-                      <div className="font-semibold text-sm">{preset.name}</div>
-                      <div className="text-xs text-slate-500">
-                        {preset.role === 'admin' ? 'Full System & RLS Management' : `${preset.course} • ${preset.branch} • Semester ${preset.semester}`}
-                      </div>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-slate-400" />
-                  </button>
-                ))}
+            {authSuccess && (
+              <div className="mb-4 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs border border-emerald-200 dark:border-emerald-800">
+                {authSuccess}
               </div>
+            )}
+
+            {authMode === 'login' ? (
+              <form onSubmit={handleSupabaseLogin} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Email Address</label>
+                  <input
+                    type="email"
+                    required
+                    value={authEmail}
+                    onChange={e => setAuthEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Password</label>
+                  <input
+                    type="password"
+                    required
+                    value={authPassword}
+                    onChange={e => setAuthPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent"
+                  />
+                </div>
+                {authError && (
+                  <div className="text-xs text-red-500 flex items-center gap-1">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" /> {authError}
+                  </div>
+                )}
+                <button
+                  type="submit"
+                  disabled={authLoading}
+                  className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50 transition"
+                >
+                  {authLoading ? 'Signing in...' : 'Sign In'}
+                </button>
+              </form>
             ) : (
               <form onSubmit={handleRegister} className="space-y-3">
                 <input required placeholder="Full Name" value={regForm.name} onChange={e => setRegForm({ ...regForm, name: e.target.value })}
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent" />
-                <input required placeholder="College Student Code (e.g. WCTM-2026-01)" value={regForm.studentCode} onChange={e => setRegForm({ ...regForm, studentCode: e.target.value })}
+                <input required placeholder="College Roll / Student Code" value={regForm.studentCode} onChange={e => setRegForm({ ...regForm, studentCode: e.target.value })}
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent" />
                 <input required type="email" placeholder="Email Address" value={regForm.email} onChange={e => setRegForm({ ...regForm, email: e.target.value })}
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent" />
-                <input required placeholder="Admin Access Code (e.g. WCTM-BCA2-2026)" value={regForm.accessCode} onChange={e => setRegForm({ ...regForm, accessCode: e.target.value })}
+                <input required type="password" minLength={6} placeholder="Create Password (min 6 chars)" value={regForm.password} onChange={e => setRegForm({ ...regForm, password: e.target.value })}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent" />
+                <input required placeholder="WCTM Access Code (e.g. WCTM-BCA1-2026)" value={regForm.accessCode} onChange={e => setRegForm({ ...regForm, accessCode: e.target.value })}
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent font-mono" />
                 {authError && <div className="text-xs text-red-500 flex items-center gap-1"><AlertCircle className="w-3.5 h-3.5" /> {authError}</div>}
-                <button type="submit" className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition">
-                  Verify & Create Academic Account
+                <button type="submit" disabled={authLoading} className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition disabled:opacity-50">
+                  {authLoading ? 'Creating account...' : 'Verify & Create Account'}
                 </button>
               </form>
             )}
@@ -519,6 +537,7 @@ const handleSupabaseLogin = async (e) => {
   const navItems = user.role === 'admin'
     ? [
         { id: 'admin', label: 'Admin Console', icon: ShieldCheck },
+        { id: 'pending', label: 'Pending AI Updates', icon: Sparkles },
         { id: 'resources', label: 'All Resources', icon: BookOpen },
         { id: 'roadmap', label: 'Career Roadmap', icon: Compass },
         { id: 'sql', label: 'Supabase SQL & RLS', icon: Database },
@@ -533,7 +552,6 @@ const handleSupabaseLogin = async (e) => {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
-      {/* Sidebar */}
       <aside className={`fixed inset-y-0 left-0 z-40 w-64 bg-slate-900 text-white transform transition-transform lg:translate-x-0 lg:static flex flex-col ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
         <div className="p-5 flex items-center justify-between border-b border-slate-800">
           <div className="flex items-center gap-2 font-bold text-lg">
@@ -543,7 +561,6 @@ const handleSupabaseLogin = async (e) => {
           <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-slate-400"><X className="w-5 h-5" /></button>
         </div>
 
-        {/* Locked Profile Pill */}
         <div className="p-4 mx-3 mt-4 rounded-xl bg-slate-800/80 border border-slate-700/60">
           <div className="text-sm font-semibold truncate">{user.name}</div>
           <div className="text-xs text-blue-300 mt-0.5 flex items-center gap-1">
@@ -583,20 +600,19 @@ const handleSupabaseLogin = async (e) => {
           <button onClick={() => setDarkMode(!darkMode)} className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">
             {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
           </button>
-         <button onClick={async () => { await supabase.auth.signOut(); setUser(null); }} className="flex items-center gap-2 text-xs text-slate-400 hover:text-white">
+          <button onClick={async () => { await supabase.auth.signOut(); setUser(null); }} className="flex items-center gap-2 text-xs text-slate-400 hover:text-white">
             <LogOut className="w-4 h-4" /> Sign Out
           </button>
         </div>
       </aside>
 
-      {/* Main Content */}
       <main className="flex-1 flex flex-col min-w-0">
         <header className="h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 lg:px-8 flex items-center justify-between sticky top-0 z-30">
           <div className="flex items-center gap-3">
             <button onClick={() => setSidebarOpen(true)} className="lg:hidden p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">
               <Menu className="w-5 h-5" />
             </button>
-            <h2 className="font-bold text-lg capitalize">{activeTab.replace('-', ' ')}</h2>
+            <h2 className="font-bold text-lg capitalize">{activeTab === 'pending' ? 'Pending AI Updates' : activeTab.replace('-', ' ')}</h2>
           </div>
           <a href={hubUrl} target="_blank" rel="noreferrer" className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
             Opportunity Hub Linked <ArrowUpRight className="w-3.5 h-3.5" />
@@ -625,7 +641,6 @@ const handleSupabaseLogin = async (e) => {
                 </div>
               </div>
 
-              {/* Opportunity Hub Banner Card */}
               <div className="p-6 rounded-2xl bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border border-blue-900/50">
                 <div>
                   <div className="text-xs font-semibold text-emerald-400 uppercase tracking-wider mb-1">Connected Ecosystem</div>
@@ -637,28 +652,38 @@ const handleSupabaseLogin = async (e) => {
                 </a>
               </div>
 
-              {/* Quick Preview of Resources */}
               <div>
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="font-bold text-base">Your Recent {user.course} Sem {user.semester} Resources</h3>
                   <button onClick={() => setActiveTab('resources')} className="text-xs text-blue-600 hover:underline font-medium">View all →</button>
                 </div>
-                <div className="grid md:grid-cols-2 gap-3">
-                  {studentResources.slice(0, 4).map(doc => (
-                    <div key={doc.id} className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                      <div>
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300">{doc.type}</span>
-                        <div className="font-semibold text-sm mt-1.5">{doc.title}</div>
-                        <div className="text-xs text-slate-500">{doc.subject} ({doc.code}) • {doc.session}</div>
+                {studentResources.length === 0 ? (
+                  <div className="p-6 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center text-sm text-slate-500">
+                    No resources uploaded for your semester yet.
+                  </div>
+                ) : (
+                  <div className="grid md:grid-cols-2 gap-3">
+                    {studentResources.slice(0, 4).map(doc => (
+                      <div key={doc.id} className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                        <div>
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300">{doc.type}</span>
+                          <div className="font-semibold text-sm mt-1.5">{doc.title}</div>
+                          <div className="text-xs text-slate-500">{doc.subject} ({doc.code}) • {doc.session}</div>
+                        </div>
+                        <button onClick={() => setPreviewDoc(doc)} className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-100 dark:hover:bg-blue-900/40">
+                          <Eye className="w-4 h-4" />
+                        </button>
                       </div>
-                      <button onClick={() => setPreviewDoc(doc)} className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-100 dark:hover:bg-blue-900/40">
-                        <Eye className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </>
+          )}
+
+          {/* PENDING AI UPDATES (ADMIN ONLY) */}
+          {activeTab === 'pending' && user.role === 'admin' && (
+            <PendingUpdatesTab />
           )}
 
           {/* ACADEMIC RESOURCES */}
@@ -687,40 +712,46 @@ const handleSupabaseLogin = async (e) => {
                 </div>
               </div>
 
-              <div className="grid md:grid-cols-2 gap-4">
-                {filteredResources.map(doc => (
-                  <div key={doc.id} className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-4">
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300">{doc.type}</span>
-                        <span className="text-xs text-slate-400 font-mono">{doc.code} • {doc.session}</span>
+              {loadingResources ? (
+                <div className="p-8 text-center text-sm text-slate-500">Loading resources from Supabase...</div>
+              ) : filteredResources.length === 0 ? (
+                <div className="p-8 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center text-sm text-slate-500">
+                  No academic resources found matching your filter.
+                </div>
+              ) : (
+                <div className="grid md:grid-cols-2 gap-4">
+                  {filteredResources.map(doc => (
+                    <div key={doc.id} className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-4">
+                      <div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300">{doc.type}</span>
+                          <span className="text-xs text-slate-400 font-mono">{doc.code} • {doc.session}</span>
+                        </div>
+                        <h4 className="font-bold text-base mt-3">{doc.title}</h4>
+                        <p className="text-xs text-slate-500 mt-1">{doc.course} ({doc.branch}) Sem {doc.semester} • {doc.subject}</p>
                       </div>
-                      <h4 className="font-bold text-base mt-3">{doc.title}</h4>
-                      <p className="text-xs text-slate-500 mt-1">{doc.course} ({doc.branch}) Sem {doc.semester} • {doc.subject}</p>
-                    </div>
-                    <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
-                      <span className="text-xs text-slate-400">{doc.pages} pages • {doc.size}</span>
-                      <div className="flex gap-2">
-                        <button onClick={() => setPreviewDoc(doc)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700">
-                          <Eye className="w-3.5 h-3.5" /> View
-                        </button>
-                        <button
-  onClick={() => {
-    if (doc.fileUrl) {
-      window.open(doc.fileUrl, '_blank', 'noopener,noreferrer');
-    } else {
-      alert('No PDF file is attached to this demo item yet.');
-    }
-  }}
-  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-600 text-white hover:bg-blue-700"
->
-  <Download className="w-3.5 h-3.5" /> PDF
-</button>
+                      <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
+                        <span className="text-xs text-slate-400">{doc.pages} • {doc.size}</span>
+                        <div className="flex gap-2">
+                          <button onClick={() => setPreviewDoc(doc)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700">
+                            <Eye className="w-3.5 h-3.5" /> View
+                          </button>
+                          {doc.fileUrl && (
+                            <a
+                              href={doc.fileUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-blue-600 text-white hover:bg-blue-700"
+                            >
+                              <Download className="w-3.5 h-3.5" /> PDF
+                            </a>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -738,17 +769,23 @@ const handleSupabaseLogin = async (e) => {
                   <Plus className="w-4 h-4" /> Add
                 </button>
               </form>
-              <div className="space-y-2">
-                {tasks.map(t => (
-                  <div key={t.id} className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-                    <button onClick={() => toggleTask(t.id)} className="flex items-center gap-3 text-left flex-1">
-                      <CheckCircle2 className={`w-5 h-5 shrink-0 ${t.done ? 'text-emerald-500' : 'text-slate-300 dark:text-slate-600'}`} />
-                      <span className={`text-sm ${t.done ? 'line-through text-slate-400' : 'font-medium'}`}>{t.text}</span>
-                    </button>
-                    <button onClick={() => deleteTask(t.id)} className="text-slate-400 hover:text-red-500"><Trash2 className="w-4 h-4" /></button>
-                  </div>
-                ))}
-              </div>
+              {tasks.length === 0 ? (
+                <div className="p-6 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center text-sm text-slate-500">
+                  No study tasks yet. Add your first goal above!
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {tasks.map(t => (
+                    <div key={t.id} className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                      <button onClick={() => toggleTask(t.id)} className="flex items-center gap-3 text-left flex-1">
+                        <CheckCircle2 className={`w-5 h-5 shrink-0 ${t.done ? 'text-emerald-500' : 'text-slate-300 dark:text-slate-600'}`} />
+                        <span className={`text-sm ${t.done ? 'line-through text-slate-400' : 'font-medium'}`}>{t.text}</span>
+                      </button>
+                      <button onClick={() => deleteTask(t.id)} className="text-slate-400 hover:text-red-500"><Trash2 className="w-4 h-4" /></button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -793,7 +830,7 @@ const handleSupabaseLogin = async (e) => {
             </div>
           )}
 
-          {/* AFTER THIS SEMESTER TIMELINE */}
+          {/* AFTER THIS SEMESTER */}
           {activeTab === 'insights' && (
             <div className="space-y-4">
               {[
@@ -828,17 +865,19 @@ const handleSupabaseLogin = async (e) => {
                     <select value={newRes.type} onChange={e => setNewRes({ ...newRes, type: e.target.value })} className="px-3 py-2 text-xs rounded-lg border dark:border-slate-700 bg-transparent">
                       <option value="Syllabus">Syllabus</option><option value="PYQ">PYQ</option><option value="Sample Paper">Sample Paper</option><option value="Important Questions">Important Questions</option>
                     </select>
-                    <input value={newRes.code} onChange={e => setNewRes({ ...newRes, code: e.target.value })} placeholder="Code (e.g. BCA-204)" className="px-3 py-2 text-xs rounded-lg border dark:border-slate-700 bg-transparent" />
+                    <input value={newRes.code} onChange={e => setNewRes({ ...newRes, code: e.target.value })} placeholder="Code (e.g. BCA-101)" className="px-3 py-2 text-xs rounded-lg border dark:border-slate-700 bg-transparent" />
                   </div>
                   <input required value={newRes.subject} onChange={e => setNewRes({ ...newRes, subject: e.target.value })} placeholder="Subject Name" className="w-full px-3 py-2 text-xs rounded-lg border dark:border-slate-700 bg-transparent" />
                   <input required value={newRes.title} onChange={e => setNewRes({ ...newRes, title: e.target.value })} placeholder="Document Title" className="w-full px-3 py-2 text-xs rounded-lg border dark:border-slate-700 bg-transparent" />
                   <input
-  type="file"
-  accept="application/pdf"
-  onChange={e => setPdfFile(e.target.files[0])}
-  className="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-blue-50 file:text-blue-700"
-/>
-                  <button type="submit" className="w-full py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700">Publish Resource</button>
+                    type="file"
+                    accept="application/pdf"
+                    onChange={e => setPdfFile(e.target.files[0])}
+                    className="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-blue-50 file:text-blue-700"
+                  />
+                  <button type="submit" disabled={uploading} className="w-full py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-50">
+                    {uploading ? 'Uploading to Supabase...' : 'Publish Resource'}
+                  </button>
                 </form>
               </div>
 
@@ -851,7 +890,7 @@ const handleSupabaseLogin = async (e) => {
                 <div className="pt-2">
                   <div className="text-xs font-semibold mb-2">Active Student Verification Codes:</div>
                   <div className="space-y-1.5">
-                    {accessCodes.map(c => (
+                    {ACCESS_CODES.map(c => (
                       <div key={c.code} className="text-xs p-2 rounded-lg bg-slate-50 dark:bg-slate-800 flex justify-between font-mono">
                         <span>{c.code}</span>
                         <span className="text-slate-500">{c.course} Sem {c.semester}</span>
@@ -879,10 +918,9 @@ const handleSupabaseLogin = async (e) => {
         </div>
       </main>
 
-      
       {previewDoc && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 w-full max-w-lg rounded-2xl p-6 border border-slate-200 dark:border-slate-700 shadow-2xl">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-3xl rounded-2xl p-6 border border-slate-200 dark:border-slate-700 shadow-2xl">
             <div className="flex items-start justify-between mb-4">
               <div>
                 <span className="text-xs font-semibold text-blue-600">{previewDoc.type} • {previewDoc.code}</span>
@@ -890,7 +928,7 @@ const handleSupabaseLogin = async (e) => {
               </div>
               <button onClick={() => setPreviewDoc(null)} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"><X className="w-5 h-5" /></button>
             </div>
-           {previewDoc.fileUrl ? (
+            {previewDoc.fileUrl ? (
               <iframe
                 src={previewDoc.fileUrl}
                 title={previewDoc.title}
@@ -899,12 +937,11 @@ const handleSupabaseLogin = async (e) => {
             ) : (
               <div className="h-48 rounded-xl bg-slate-100 dark:bg-slate-800 flex flex-col items-center justify-center text-slate-500 text-sm p-4 text-center">
                 <FileText className="w-10 h-10 mb-2 text-blue-500" />
-                No real PDF URL attached to this demo item yet.<br />
-                <span className="text-xs mt-1">Upload a PDF from the Admin Console to preview it here.</span>
+                No PDF URL attached to this resource yet.
               </div>
             )}
             <div className="mt-4 flex justify-end gap-2">
-             {previewDoc.fileUrl && (
+              {previewDoc.fileUrl && (
                 <a
                   href={previewDoc.fileUrl}
                   target="_blank"

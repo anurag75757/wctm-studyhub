@@ -506,6 +506,16 @@ export default function App() {
                 >
                   {authLoading ? 'Signing in...' : 'Sign In'}
                 </button>
+                <p className="text-center text-xs text-slate-500 dark:text-slate-400 pt-2">
+                  Don&apos;t have an account?{' '}
+                  <button
+                    type="button"
+                    onClick={() => { setAuthMode('register'); setAuthError(''); setAuthSuccess(''); }}
+                    className="font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                  >
+                    Register with Code
+                  </button>
+                </p>
               </form>
             ) : (
               <form onSubmit={handleRegister} className="space-y-3">
@@ -523,6 +533,16 @@ export default function App() {
                 <button type="submit" disabled={authLoading} className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition disabled:opacity-50">
                   {authLoading ? 'Creating account...' : 'Verify & Create Account'}
                 </button>
+                <p className="text-center text-xs text-slate-500 dark:text-slate-400 pt-2">
+                  Already have an account?{' '}
+                  <button
+                    type="button"
+                    onClick={() => { setAuthMode('login'); setAuthError(''); setAuthSuccess(''); }}
+                    className="font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                  >
+                    Sign In
+                  </button>
+                </p>
               </form>
             )}
           </div>

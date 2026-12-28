@@ -46,8 +46,21 @@ Return ONLY a valid JSON array of up to 4 items. Do not include markdown backtic
   );
 
   const data = await response.json();
-  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '[]';
-  const cleaned = rawText.replace(/```json|```/g, '').trim();
+
+  if (!response.ok || data.error) {
+    console.error(`Gemini API error (${response.status}):`, JSON.stringify(data.error || data));
+    return [];
+  }
+
+  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  if (!rawText) {
+    console.error(`Empty response from Gemini for ${target.course} Sem ${target.semester}:`, JSON.stringify(data));
+    return [];
+  }
+
+  // Extract JSON array even if extra text or markdown wraps it
+  const match = rawText.match(/\[[\s\S]*\]/);
+  const cleaned = match ? match[0] : rawText.replace(/```json|```/g, '').trim();
 
   try {
     return JSON.parse(cleaned);
@@ -61,11 +74,11 @@ async function main() {
   for (const target of TARGETS) {
     console.log(`Searching MDU resources for ${target.course} ${target.branch} Sem ${target.semester}...`);
     const items = await searchWithGemini(target);
+    console.log(`Found ${items.length} items for ${target.course} Sem ${target.semester}`);
 
     for (const item of items) {
       if (!item.title || !item.file_url) continue;
 
-      // Skip duplicates already in resources table
       const { data: existing } = await supabase
         .from('resources')
         .select('id')

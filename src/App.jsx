@@ -57,10 +57,31 @@ const INITIAL_ROADMAP = [
 ];
 
 const ACCESS_CODES = [
+  // BCA (6 Semesters)
   { code: 'WCTM-BCA1-2026', course: 'BCA', branch: 'General', semester: 1 },
   { code: 'WCTM-BCA2-2026', course: 'BCA', branch: 'General', semester: 2 },
+  { code: 'WCTM-BCA3-2026', course: 'BCA', branch: 'General', semester: 3 },
+  { code: 'WCTM-BCA4-2026', course: 'BCA', branch: 'General', semester: 4 },
+  { code: 'WCTM-BCA5-2026', course: 'BCA', branch: 'General', semester: 5 },
+  { code: 'WCTM-BCA6-2026', course: 'BCA', branch: 'General', semester: 6 },
+
+  // BTech CSE (8 Semesters)
+  { code: 'WCTM-CSE1-2026', course: 'BTech', branch: 'CSE', semester: 1 },
+  { code: 'WCTM-CSE2-2026', course: 'BTech', branch: 'CSE', semester: 2 },
+  { code: 'WCTM-CSE3-2026', course: 'BTech', branch: 'CSE', semester: 3 },
   { code: 'WCTM-CSE4-2026', course: 'BTech', branch: 'CSE', semester: 4 },
+  { code: 'WCTM-CSE5-2026', course: 'BTech', branch: 'CSE', semester: 5 },
+  { code: 'WCTM-CSE6-2026', course: 'BTech', branch: 'CSE', semester: 6 },
+  { code: 'WCTM-CSE7-2026', course: 'BTech', branch: 'CSE', semester: 7 },
+  { code: 'WCTM-CSE8-2026', course: 'BTech', branch: 'CSE', semester: 8 },
+
+  // BBA (6 Semesters)
+  { code: 'WCTM-BBA1-2026', course: 'BBA', branch: 'General', semester: 1 },
   { code: 'WCTM-BBA2-2026', course: 'BBA', branch: 'General', semester: 2 },
+  { code: 'WCTM-BBA3-2026', course: 'BBA', branch: 'General', semester: 3 },
+  { code: 'WCTM-BBA4-2026', course: 'BBA', branch: 'General', semester: 4 },
+  { code: 'WCTM-BBA5-2026', course: 'BBA', branch: 'General', semester: 5 },
+  { code: 'WCTM-BBA6-2026', course: 'BBA', branch: 'General', semester: 6 },
 ];
 
 const SUPABASE_SQL_BLUEPRINT = `-- WCTM StudyHub - Supabase Schema & RLS Blueprint
@@ -908,12 +929,12 @@ export default function App() {
                   <input value={hubUrl} onChange={e => setHubUrl(e.target.value)} className="w-full px-3 py-2 text-xs font-mono rounded-lg border dark:border-slate-700 bg-transparent" />
                 </div>
                 <div className="pt-2">
-                  <div className="text-xs font-semibold mb-2">Active Student Verification Codes:</div>
-                  <div className="space-y-1.5">
+                  <div className="text-xs font-semibold mb-2">Active Student Verification Codes ({ACCESS_CODES.length}):</div>
+                  <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
                     {ACCESS_CODES.map(c => (
                       <div key={c.code} className="text-xs p-2 rounded-lg bg-slate-50 dark:bg-slate-800 flex justify-between font-mono">
                         <span>{c.code}</span>
-                        <span className="text-slate-500">{c.course} Sem {c.semester}</span>
+                        <span className="text-slate-500">{c.course} {c.branch !== 'General' ? `${c.branch} ` : ''}Sem {c.semester}</span>
                       </div>
                     ))}
                   </div>

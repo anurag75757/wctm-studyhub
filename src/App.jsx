@@ -815,7 +815,7 @@ const [newRes, setNewRes] = useState({ course: 'BCA', branch: 'General', semeste
             </div>
           )}
 {/* AI UNIT QUIZ */}
-          {activeTab === 'quiz' && <UnitQuizTab user={user} />}
+          {activeTab === 'quiz' && <UnitQuizTab user={user} resources={resources} />}
           {/* STUDY PLANNER */}
           {activeTab === 'planner' && (
             <div className="max-w-2xl space-y-4">

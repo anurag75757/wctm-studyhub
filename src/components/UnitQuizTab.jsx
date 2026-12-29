@@ -1,12 +1,22 @@
-import React, { useState } from 'react';
-import { Sparkles, CheckCircle2, XCircle, RotateCcw, AlertCircle } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import { Sparkles, CheckCircle2, XCircle, RotateCcw, AlertCircle, FileText } from 'lucide-react';
 
-export default function UnitQuizTab({ user }) {
-  const [subject, setSubject] = useState('');
-  const [unit, setUnit] = useState(1);
+export default function UnitQuizTab({ user, resources = [] }) {
+  const availablePdfs = useMemo(() => {
+    return resources.filter((r) => {
+      if (user.role === 'admin') return Boolean(r.fileUrl);
+      return (
+        r.course === user.course &&
+        Number(r.semester) === Number(user.semester) &&
+        Boolean(r.fileUrl)
+      );
+    });
+  }, [resources, user]);
+
+  const [selectedPdfId, setSelectedPdfId] = useState(availablePdfs[0]?.id || '');
+  const [unit, setUnit] = useState('1');
   const [difficulty, setDifficulty] = useState('Medium');
   const [numQuestions, setNumQuestions] = useState(5);
-  const [syllabusText, setSyllabusText] = useState('');
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -14,9 +24,15 @@ export default function UnitQuizTab({ user }) {
   const [selectedAnswers, setSelectedAnswers] = useState({});
   const [submitted, setSubmitted] = useState(false);
 
+  const selectedPdf = availablePdfs.find((p) => String(p.id) === String(selectedPdfId)) || availablePdfs[0];
+
   const handleGenerate = async (e) => {
     e.preventDefault();
-    if (!subject.trim()) return;
+    if (!selectedPdf) {
+      setError('No Syllabus PDF found. Upload one from Admin Console first.');
+      return;
+    }
+
     setLoading(true);
     setError('');
     setQuestions([]);
@@ -28,11 +44,11 @@ export default function UnitQuizTab({ user }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          course: user.course,
-          semester: user.semester,
-          subject: subject.trim(),
-          unit: Number(unit),
-          syllabusText: syllabusText.trim(),
+          course: selectedPdf.course,
+          semester: selectedPdf.semester,
+          subject: selectedPdf.subject || selectedPdf.title,
+          unit: selectedPdf.unit || Number(unit),
+          pdfUrl: selectedPdf.fileUrl,
           difficulty,
           numQuestions: Number(numQuestions),
         }),
@@ -56,64 +72,66 @@ export default function UnitQuizTab({ user }) {
     <div className="max-w-3xl space-y-6">
       <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
         <h3 className="font-bold text-base flex items-center gap-2 mb-3">
-          <Sparkles className="w-4 h-4 text-blue-500" /> AI Unit-wise Practice Quiz
+          <Sparkles className="w-4 h-4 text-blue-500" /> AI Syllabus Quiz (Auto-reads PDF)
         </h3>
-        <form onSubmit={handleGenerate} className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <input
-            required
-            value={subject}
-            onChange={(e) => setSubject(e.target.value)}
-            placeholder="Subject (e.g. Data Structures)"
-            className="sm:col-span-2 px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent"
-          />
-          <select
-            value={unit}
-            onChange={(e) => setUnit(e.target.value)}
-            className="px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-          >
-            {[1, 2, 3, 4, 5].map((u) => (
-              <option key={u} value={u}>Unit {u}</option>
-            ))}
-          </select>
-          <select
-            value={difficulty}
-            onChange={(e) => setDifficulty(e.target.value)}
-            className="px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-          >
-            <option value="Easy">Easy</option>
-            <option value="Medium">Medium</option>
-            <option value="Hard">Hard</option>
-          </select>
-          <select
-            value={numQuestions}
-            onChange={(e) => setNumQuestions(e.target.value)}
-            className="px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
-          >
-            <option value={5}>5 Questions</option>
-            <option value={10}>10 Questions</option>
-          </select>
-          <textarea
-            value={syllabusText}
-            onChange={(e) => setSyllabusText(e.target.value)}
-            rows={3}
-            placeholder="Optional: Paste exact Unit syllabus topics here so questions stay 100% inside those topics..."
-            className="sm:col-span-2 lg:col-span-4 px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent"
-          />
-          <button
-            type="submit"
-            disabled={loading}
-            className="sm:col-span-2 lg:col-span-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50"
-          >
-            {loading ? 'Generating Quiz with AI...' : 'Start Unit Quiz'}
-          </button>
-          <button
-            type="submit"
-            disabled={loading}
-            className="sm:col-span-2 lg:col-span-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50"
-          >
-            {loading ? 'Generating Quiz with AI...' : 'Start Unit Quiz'}
-          </button>
-        </form>
+
+        {availablePdfs.length === 0 ? (
+          <p className="text-sm text-slate-500 flex items-center gap-2">
+            <FileText className="w-4 h-4" /> No PDFs uploaded for your semester yet.
+          </p>
+        ) : (
+          <form onSubmit={handleGenerate} className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <select
+              value={selectedPdf?.id || ''}
+              onChange={(e) => setSelectedPdfId(e.target.value)}
+              className="sm:col-span-2 lg:col-span-4 px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+            >
+              {availablePdfs.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.title} {r.unit ? `(Unit ${r.unit})` : '(Full Sem)'} — {r.type}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={unit}
+              onChange={(e) => setUnit(e.target.value)}
+              className="px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+            >
+              {[1, 2, 3, 4, 5].map((u) => (
+                <option key={u} value={u}>Focus: Unit {u}</option>
+              ))}
+            </select>
+
+            <select
+              value={difficulty}
+              onChange={(e) => setDifficulty(e.target.value)}
+              className="px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+            >
+              <option value="Easy">Easy</option>
+              <option value="Medium">Medium</option>
+              <option value="Hard">Hard</option>
+            </select>
+
+            <select
+              value={numQuestions}
+              onChange={(e) => setNumQuestions(e.target.value)}
+              className="px-3 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+            >
+              <option value={5}>5 Questions</option>
+              <option value={10}>10 Questions</option>
+            </select>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50"
+            >
+              {loading ? 'Reading PDF...' : 'Start Quiz'}
+            </button>
+          </form>
+        )}
+
         {error && (
           <p className="mt-3 text-xs text-red-500 flex items-center gap-1">
             <AlertCircle className="w-3.5 h-3.5" /> {error}
@@ -139,9 +157,7 @@ export default function UnitQuizTab({ user }) {
 
           {questions.map((q, qIdx) => (
             <div key={qIdx} className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
-              <p className="font-semibold text-sm">
-                Q{qIdx + 1}. {q.question}
-              </p>
+              <p className="font-semibold text-sm">Q{qIdx + 1}. {q.question}</p>
               <div className="space-y-2">
                 {q.options.map((opt, oIdx) => {
                   const isSelected = selectedAnswers[qIdx] === oIdx;

@@ -1,3 +1,4 @@
+import UnitQuizTab from './components/UnitQuizTab';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   BookOpen, Compass, Calendar, LayoutDashboard, LogOut, Sun, Moon,
@@ -147,6 +148,7 @@ export default function App() {
 
   // Filters
   const [resFilter, setResFilter] = useState('All');
+  const [unitFilter, setUnitFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Study Planner
@@ -166,7 +168,7 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(false);
 
   // Admin Add Resource Form
-  const [newRes, setNewRes] = useState({ course: 'BCA', branch: 'General', semester: 1, type: 'Syllabus', subject: '', code: '', title: '' });
+const [newRes, setNewRes] = useState({ course: 'BCA', branch: 'General', semester: 1, type: 'Syllabus', subject: '', code: '', title: '', unit: '' });
   const [pdfFile, setPdfFile] = useState(null);
   const [uploading, setUploading] = useState(false);
 
@@ -223,6 +225,7 @@ export default function App() {
           course: r.course,
           branch: r.branch,
           semester: r.semester,
+          unit: r.unit,
           type: r.resource_type,
           subject: r.subject,
           code: r.subject_code,
@@ -253,15 +256,16 @@ export default function App() {
     );
   }, [user, resources]);
 
-  const filteredResources = useMemo(() => {
+ const filteredResources = useMemo(() => {
     return studentResources.filter(r => {
       const matchesType = resFilter === 'All' || r.type === resFilter;
+      const matchesUnit = unitFilter === 'All' || String(r.unit || '') === unitFilter;
       const matchesSearch = r.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
                             r.subject.toLowerCase().includes(searchQuery.toLowerCase()) ||
                             r.code.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchesType && matchesSearch;
+      return matchesType && matchesUnit && matchesSearch;
     });
-  }, [studentResources, resFilter, searchQuery]);
+  }, [studentResources, resFilter, unitFilter, searchQuery]);
 
   const studentRoadmap = useMemo(() => {
     if (!user) return [];
@@ -379,6 +383,7 @@ export default function App() {
       course: newRes.course,
       branch: newRes.branch,
       semester: Number(newRes.semester),
+      unit: newRes.unit ? Number(newRes.unit) : null,
       resource_type: newRes.type,
       subject: newRes.subject,
       subject_code: newRes.code,
@@ -403,7 +408,7 @@ export default function App() {
       pages: 'PDF',
       size: 'Verified'
     }, ...resources]);
-    setNewRes({ ...newRes, subject: '', code: '', title: '' });
+    setNewRes({ ...newRes, subject: '', code: '', title: '', unit: '' });
     setPdfFile(null);
     setUploading(false);
     alert('Published live to Supabase!');
@@ -575,17 +580,19 @@ export default function App() {
   // ==========================================
   // AUTHENTICATED DASHBOARD SHELL
   // ==========================================
-  const navItems = user.role === 'admin'
+ const navItems = user.role === 'admin'
     ? [
         { id: 'admin', label: 'Admin Console', icon: ShieldCheck },
         { id: 'pending', label: 'Pending AI Updates', icon: Sparkles },
         { id: 'resources', label: 'All Resources', icon: BookOpen },
+        { id: 'quiz', label: 'Unit Quiz (AI)', icon: Sparkles },
         { id: 'roadmap', label: 'Career Roadmap', icon: Compass },
         { id: 'sql', label: 'Supabase SQL & RLS', icon: Database },
       ]
     : [
         { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
         { id: 'resources', label: 'Academic Resources', icon: BookOpen },
+        { id: 'quiz', label: 'Unit Quiz (AI)', icon: Sparkles },
         { id: 'planner', label: 'Study Planner', icon: Calendar },
         { id: 'roadmap', label: 'My Career Roadmap', icon: Compass },
         { id: 'insights', label: 'After This Semester', icon: Sparkles },
@@ -752,6 +759,18 @@ export default function App() {
                   ))}
                 </div>
               </div>
+              <div className="flex gap-1.5 flex-wrap items-center">
+                <span className="text-xs text-slate-500 mr-1">Filter by Unit:</span>
+                {['All', '1', '2', '3', '4', '5'].map(u => (
+                  <button
+                    key={u}
+                    onClick={() => setUnitFilter(u)}
+                    className={`px-3 py-1 rounded-lg text-xs font-medium border transition ${unitFilter === u ? 'bg-slate-900 dark:bg-blue-600 text-white border-transparent' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700'}`}
+                  >
+                    {u === 'All' ? 'All Units' : `Unit ${u}`}
+                  </button>
+                ))}
+              </div>
 
               {loadingResources ? (
                 <div className="p-8 text-center text-sm text-slate-500">Loading resources from Supabase...</div>
@@ -795,7 +814,8 @@ export default function App() {
               )}
             </div>
           )}
-
+{/* AI UNIT QUIZ */}
+          {activeTab === 'quiz' && <UnitQuizTab user={user} />}
           {/* STUDY PLANNER */}
           {activeTab === 'planner' && (
             <div className="max-w-2xl space-y-4">
@@ -902,9 +922,17 @@ export default function App() {
                     <input value={newRes.branch} onChange={e => setNewRes({ ...newRes, branch: e.target.value })} placeholder="Branch" className="px-3 py-2 text-xs rounded-lg border dark:border-slate-700 bg-transparent" />
                     <input type="number" min="1" max="8" value={newRes.semester} onChange={e => setNewRes({ ...newRes, semester: e.target.value })} className="px-3 py-2 text-xs rounded-lg border dark:border-slate-700 bg-transparent" />
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-3 gap-2">
                     <select value={newRes.type} onChange={e => setNewRes({ ...newRes, type: e.target.value })} className="px-3 py-2 text-xs rounded-lg border dark:border-slate-700 bg-transparent">
                       <option value="Syllabus">Syllabus</option><option value="PYQ">PYQ</option><option value="Sample Paper">Sample Paper</option><option value="Important Questions">Important Questions</option>
+                    </select>
+                    <select value={newRes.unit} onChange={e => setNewRes({ ...newRes, unit: e.target.value })} className="px-3 py-2 text-xs rounded-lg border dark:border-slate-700 bg-transparent">
+                      <option value="">All / Full Sem</option>
+                      <option value="1">Unit 1</option>
+                      <option value="2">Unit 2</option>
+                      <option value="3">Unit 3</option>
+                      <option value="4">Unit 4</option>
+                      <option value="5">Unit 5</option>
                     </select>
                     <input value={newRes.code} onChange={e => setNewRes({ ...newRes, code: e.target.value })} placeholder="Code (e.g. BCA-101)" className="px-3 py-2 text-xs rounded-lg border dark:border-slate-700 bg-transparent" />
                   </div>

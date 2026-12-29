@@ -6,6 +6,7 @@ export default function UnitQuizTab({ user }) {
   const [unit, setUnit] = useState(1);
   const [difficulty, setDifficulty] = useState('Medium');
   const [numQuestions, setNumQuestions] = useState(5);
+  const [syllabusText, setSyllabusText] = useState('');
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -31,6 +32,7 @@ export default function UnitQuizTab({ user }) {
           semester: user.semester,
           subject: subject.trim(),
           unit: Number(unit),
+          syllabusText: syllabusText.trim(),
           difficulty,
           numQuestions: Number(numQuestions),
         }),
@@ -90,6 +92,20 @@ export default function UnitQuizTab({ user }) {
             <option value={5}>5 Questions</option>
             <option value={10}>10 Questions</option>
           </select>
+          <textarea
+            value={syllabusText}
+            onChange={(e) => setSyllabusText(e.target.value)}
+            rows={3}
+            placeholder="Optional: Paste exact Unit syllabus topics here so questions stay 100% inside those topics..."
+            className="sm:col-span-2 lg:col-span-4 px-3.5 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-transparent"
+          />
+          <button
+            type="submit"
+            disabled={loading}
+            className="sm:col-span-2 lg:col-span-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50"
+          >
+            {loading ? 'Generating Quiz with AI...' : 'Start Unit Quiz'}
+          </button>
           <button
             type="submit"
             disabled={loading}

@@ -3,7 +3,16 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const { course, semester, subject, unit, difficulty = 'Medium', numQuestions = 5 } = req.body || {};
+  const {
+    course,
+    semester,
+    subject,
+    unit,
+    syllabusText = '',
+    difficulty = 'Medium',
+    numQuestions = 5,
+  } = req.body || {};
+
   const apiKey = process.env.GEMINI_API_KEY;
 
   if (!apiKey) {
@@ -14,6 +23,15 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Subject and unit are required.' });
   }
 
+  const syllabusInstruction = syllabusText.trim()
+    ? `STRICT SYLLABUS CONSTRAINT:
+Generate questions ONLY from the exact syllabus topics listed below. Do NOT include any concept, term, or topic that is not explicitly present in this syllabus:
+"""
+${syllabusText.trim()}
+"""`
+    : `STRICT SYLLABUS CONSTRAINT:
+Follow ONLY the official Maharshi Dayanand University (MDU Rohtak) syllabus for ${course || 'UG'} Semester ${semester || 1}, Subject: "${subject}", Unit ${unit}. Do NOT include advanced, unrelated, or out-of-syllabus topics.`;
+
   const prompt = `You are a university exam professor for MDU Rohtak.
 Create a ${numQuestions}-question Multiple Choice Quiz for:
 - Course: ${course || 'UG'}
@@ -22,13 +40,15 @@ Create a ${numQuestions}-question Multiple Choice Quiz for:
 - Unit: Unit ${unit}
 - Difficulty: ${difficulty}
 
+${syllabusInstruction}
+
 Return ONLY a valid JSON array with no markdown or extra text. Each item must have this exact shape:
 [
   {
     "question": "Clear exam-style question?",
     "options": ["Option A", "Option B", "Option C", "Option D"],
     "answerIndex": 0,
-    "explanation": "Short 1-2 sentence explanation of why this is correct."
+    "explanation": "Short 1-2 sentence explanation referencing the syllabus topic."
   }
 ]`;
 

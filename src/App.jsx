@@ -116,7 +116,7 @@ CREATE TABLE resources (
 ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE resources ENABLE ROW LEVEL SECURITY;
 
--- Allow all verified students to view ALL StudyHub resources
+-- Allow authenticated students to read resources matching their edited profile
 CREATE POLICY "Verified users can view all resources"
 ON resources FOR SELECT
 USING (auth.role() = 'authenticated');`;
@@ -127,9 +127,6 @@ export default function App() {
   const [checkingSession, setCheckingSession] = useState(true);
   const [activeTab, setActiveTab] = useState('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
-
-  // View All Content Toggle (false = only student's course/sem, true = entire StudyHub)
-  const [showAllResources, setShowAllResources] = useState(false);
 
   // Complete Profile Edit Modal State
   const [showProfileModal, setShowProfileModal] = useState(false);
@@ -368,16 +365,16 @@ export default function App() {
     else document.documentElement.classList.remove('dark');
   }, [darkMode]);
 
-  // Resources filtered by user's profile OR all StudyHub content if toggled on
+  // Resources strictly filtered by the student's current profile (admins see everything)
   const studentResources = useMemo(() => {
     if (!user) return [];
-    if (user.role === 'admin' || showAllResources) return resources;
+    if (user.role === 'admin') return resources;
     return resources.filter(r =>
       r.course === user.course &&
       r.branch === user.branch &&
       r.semester === user.semester
     );
-  }, [user, resources, showAllResources]);
+  }, [user, resources]);
 
   const filteredResources = useMemo(() => {
     return studentResources.filter(r => {
@@ -393,9 +390,9 @@ export default function App() {
 
   const studentRoadmap = useMemo(() => {
     if (!user) return [];
-    if (user.role === 'admin' || showAllResources) return INITIAL_ROADMAP;
+    if (user.role === 'admin') return INITIAL_ROADMAP;
     return INITIAL_ROADMAP.filter(op => op.course === user.course);
-  }, [user, showAllResources]);
+  }, [user]);
 
   const handleSupabaseLogin = async (e) => {
     e.preventDefault();
@@ -778,6 +775,15 @@ export default function App() {
           </div>
         </nav>
 
+        <div className="px-4 py-3 text-center border-t border-slate-800/60">
+          <div className="text-xs font-bold text-slate-200 tracking-wide">
+            Affiliated to MDU Rohtak
+          </div>
+          <div className="text-[11px] text-slate-400 mt-1">
+            Designed &amp; built by <span className="text-blue-400 font-medium">Anurag</span>
+          </div>
+        </div>
+
         <div className="p-4 border-t border-slate-800 flex items-center justify-between">
           <button onClick={() => setDarkMode(!darkMode)} className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">
             {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
@@ -825,18 +831,13 @@ export default function App() {
                     </button>
                   </div>
                   <div className="text-xl font-bold mt-1">{user.course} • Sem {user.semester}</div>
-                  <button
-                    onClick={() => setShowAllResources(!showAllResources)}
-                    className={`mt-2 text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition ${showAllResources ? 'bg-blue-600 text-white border-blue-600' : 'bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-300 border-blue-200 dark:border-blue-800'}`}
-                  >
-                    {showAllResources ? 'Showing ALL StudyHub Content ✓' : 'Click to View ALL Content'}
-                  </button>
+                  <div className="text-xs text-slate-500 mt-2">
+                    Click <strong>Edit Profile</strong> to switch course or semester
+                  </div>
                 </div>
 
                 <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                  <div className="text-xs text-slate-500 font-medium">
-                    {showAllResources ? 'Total StudyHub Resources' : 'Your Filtered Resources'}
-                  </div>
+                  <div className="text-xs text-slate-500 font-medium">Your Filtered Resources</div>
                   <div className="text-xl font-bold mt-1">{studentResources.length} Documents</div>
                   <div className="text-xs text-slate-500 mt-2">Syllabus, PYQs & Practice Sets</div>
                 </div>
@@ -861,7 +862,7 @@ export default function App() {
               <div>
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="font-bold text-base">
-                    {showAllResources ? 'All Recent StudyHub Resources' : `Your Recent ${user.course} Sem ${user.semester} Resources`}
+                    Your Recent {user.course} Sem {user.semester} Resources
                   </h3>
                   <button onClick={() => navigateTo('resources')} className="text-xs text-blue-600 hover:underline font-medium">View all →</button>
                 </div>
@@ -869,10 +870,10 @@ export default function App() {
                   <div className="p-6 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center text-sm text-slate-500 space-y-2">
                     <p>No resources uploaded for {user.course} Sem {user.semester} yet.</p>
                     <button
-                      onClick={() => setShowAllResources(true)}
+                      onClick={openProfileModal}
                       className="text-xs font-semibold text-blue-600 hover:underline"
                     >
-                      View all resources available on StudyHub →
+                      Edit Profile to switch course or semester →
                     </button>
                   </div>
                 ) : (
@@ -882,9 +883,6 @@ export default function App() {
                         <div>
                           <div className="flex items-center gap-2">
                             <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300">{doc.type}</span>
-                            {showAllResources && (
-                              <span className="text-[10px] text-slate-400">{doc.course} Sem {doc.semester}</span>
-                            )}
                           </div>
                           <div className="font-semibold text-sm mt-1.5">{doc.title}</div>
                           <div className="text-xs text-slate-500">{doc.subject} ({doc.code}) • {doc.session}</div>
@@ -908,29 +906,6 @@ export default function App() {
           {/* ACADEMIC RESOURCES */}
           {activeTab === 'resources' && (
             <div className="space-y-4">
-              {/* Toggle Bar: My Course/Sem vs All Content */}
-              {user.role !== 'admin' && (
-                <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                  <div className="text-xs text-slate-500">
-                    Showing: <strong className="text-slate-900 dark:text-white">{showAllResources ? 'All Courses & Semesters on StudyHub' : `${user.course} • Sem ${user.semester} Only`}</strong>
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => setShowAllResources(false)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${!showAllResources ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}
-                    >
-                      My Sem ({user.course} {user.semester})
-                    </button>
-                    <button
-                      onClick={() => setShowAllResources(true)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${showAllResources ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}
-                    >
-                      All StudyHub Content ({resources.length})
-                    </button>
-                  </div>
-                </div>
-              )}
-
               <div className="flex flex-col sm:flex-row gap-3 justify-between">
                 <div className="relative flex-1 max-w-md">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />

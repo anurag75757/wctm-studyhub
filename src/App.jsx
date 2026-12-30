@@ -4,7 +4,7 @@ import {
   BookOpen, Compass, Calendar, LayoutDashboard, LogOut, Sun, Moon,
   FileText, Download, Eye, ShieldCheck, Lock, ExternalLink, Plus,
   Trash2, CheckCircle2, Sparkles, GraduationCap, Settings, Database,
-  Search, X, AlertCircle, Copy, Check, ArrowUpRight, Menu
+  Search, X, AlertCircle, Copy, Check, ArrowUpRight, Menu, Pencil
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
 import PendingUpdatesTab from './components/PendingUpdatesTab';
@@ -139,6 +139,11 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
+  // Semester Edit State (for Dashboard)
+  const [editingSemester, setEditingSemester] = useState(false);
+  const [selectedSem, setSelectedSem] = useState(1);
+  const [savingSem, setSavingSem] = useState(false);
+
   // App State
   const [hubUrl, setHubUrl] = useState('https://opportunity-hub-woad.vercel.app');
   const [resources, setResources] = useState([]);
@@ -248,6 +253,7 @@ export default function App() {
         semester: profile.semester,
         studentCode: profile.student_code,
       });
+      setSelectedSem(profile.semester);
 
       let initialTab;
       if (profile.role === 'admin') {
@@ -264,6 +270,57 @@ export default function App() {
       setActiveTab(initialTab);
       window.history.replaceState({ tab: initialTab, modal: null }, '', `#${initialTab}`);
     }
+  };
+
+  // Update student's semester in Supabase and refresh local state
+  const handleUpdateSemester = async () => {
+    const newSemester = Number(selectedSem);
+    if (!user || newSemester === user.semester) {
+      setEditingSemester(false);
+      return;
+    }
+
+    setSavingSem(true);
+    const { error } = await supabase
+      .from('profiles')
+      .update({ semester: newSemester })
+      .eq('id', user.id);
+
+    if (error) {
+      alert('Failed to update semester: ' + error.message);
+      setSavingSem(false);
+      return;
+    }
+
+    setUser((prev) => ({ ...prev, semester: newSemester }));
+    setEditingSemester(false);
+    setSavingSem(false);
+
+    // Reload resources for the new semester
+    setLoadingResources(true);
+    const { data, error: resError } = await supabase
+      .from('resources')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (!resError && data) {
+      setResources(data.map(r => ({
+        id: r.id,
+        course: r.course,
+        branch: r.branch,
+        semester: r.semester,
+        unit: r.unit,
+        type: r.resource_type,
+        subject: r.subject,
+        code: r.subject_code,
+        session: r.session,
+        title: r.title,
+        fileUrl: r.file_url,
+        pages: 'PDF',
+        size: 'Verified'
+      })));
+    }
+    setLoadingResources(false);
   };
 
   useEffect(() => {
@@ -487,6 +544,8 @@ export default function App() {
     if (status === 'Prepare first') return 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300';
     return 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300';
   };
+
+  const maxSemesters = user?.course === 'BTech' ? 8 : 6;
 
   if (checkingSession) {
     return (
@@ -734,10 +793,59 @@ export default function App() {
             <>
               <div className="grid sm:grid-cols-3 gap-4">
                 <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                  <div className="text-xs text-slate-500 font-medium">Assigned Academic Scope</div>
-                  <div className="text-xl font-bold mt-1">{user.course} • Sem {user.semester}</div>
-                  <div className="text-xs text-blue-600 mt-2 flex items-center gap-1"><Lock className="w-3 h-3" /> Verified & Locked Profile</div>
+                  <div className="flex items-center justify-between">
+                    <div className="text-xs text-slate-500 font-medium">Assigned Academic Scope</div>
+                    {user.role !== 'admin' && !editingSemester && (
+                      <button
+                        onClick={() => {
+                          setSelectedSem(user.semester);
+                          setEditingSemester(true);
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline"
+                      >
+                        <Pencil className="w-3 h-3" /> Edit
+                      </button>
+                    )}
+                  </div>
+
+                  {editingSemester ? (
+                    <div className="mt-2 flex items-center gap-2">
+                      <select
+                        value={selectedSem}
+                        onChange={(e) => setSelectedSem(Number(e.target.value))}
+                        className="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent font-medium"
+                      >
+                        {Array.from({ length: maxSemesters }, (_, i) => i + 1).map((sem) => (
+                          <option key={sem} value={sem}>
+                            Semester {sem}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        onClick={handleUpdateSemester}
+                        disabled={savingSem}
+                        className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-50"
+                      >
+                        {savingSem ? '...' : 'Save'}
+                      </button>
+                      <button
+                        onClick={() => setEditingSemester(false)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600"
+                        title="Cancel"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="text-xl font-bold mt-1">{user.course} • Sem {user.semester}</div>
+                      <div className="text-xs text-blue-600 mt-2 flex items-center gap-1">
+                        <Lock className="w-3 h-3" /> Switch semester to view full syllabus
+                      </div>
+                    </>
+                  )}
                 </div>
+
                 <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
                   <div className="text-xs text-slate-500 font-medium">Your Filtered Resources</div>
                   <div className="text-xl font-bold mt-1">{studentResources.length} Documents</div>

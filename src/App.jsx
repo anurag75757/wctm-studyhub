@@ -236,7 +236,8 @@ export default function App() {
       .single();
 
     if (!error && profile) {
-      const defaultTab = profile.role === 'admin' ? 'admin' : 'dashboard';
+      const isMobile = window.innerWidth < 768;
+
       setUser({
         id: authUser.id,
         email: authUser.email,
@@ -248,8 +249,18 @@ export default function App() {
         studentCode: profile.student_code,
       });
 
-      const hashTab = window.location.hash.replace('#', '');
-      const initialTab = hashTab || defaultTab;
+      let initialTab;
+      if (profile.role === 'admin') {
+        initialTab = 'admin';
+      } else if (isMobile) {
+        // Phone: always land directly on Dashboard
+        initialTab = 'dashboard';
+      } else {
+        // Laptop/Desktop: respect hash or default to Academic Resources
+        const hashTab = window.location.hash.replace('#', '');
+        initialTab = hashTab || 'resources';
+      }
+
       setActiveTab(initialTab);
       window.history.replaceState({ tab: initialTab, modal: null }, '', `#${initialTab}`);
     }

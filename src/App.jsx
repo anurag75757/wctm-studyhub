@@ -168,9 +168,53 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(false);
 
   // Admin Add Resource Form
-const [newRes, setNewRes] = useState({ course: 'BCA', branch: 'General', semester: 1, type: 'Syllabus', subject: '', code: '', title: '', unit: '' });
+  const [newRes, setNewRes] = useState({ course: 'BCA', branch: 'General', semester: 1, type: 'Syllabus', subject: '', code: '', title: '', unit: '' });
   const [pdfFile, setPdfFile] = useState(null);
   const [uploading, setUploading] = useState(false);
+
+  // Navigate helper: updates React state AND pushes to browser history
+  const navigateTo = (tab) => {
+    if (tab === activeTab) {
+      setSidebarOpen(false);
+      return;
+    }
+    setActiveTab(tab);
+    setSidebarOpen(false);
+    window.history.pushState({ tab, modal: null }, '', `#${tab}`);
+  };
+
+  // Open PDF preview AND push to browser history so phone Back closes modal
+  const openPreview = (doc) => {
+    setPreviewDoc(doc);
+    window.history.pushState({ tab: activeTab, modal: 'preview' }, '', `#${activeTab}`);
+  };
+
+  const closePreview = () => {
+    setPreviewDoc(null);
+    if (window.history.state?.modal === 'preview') {
+      window.history.back();
+    }
+  };
+
+  // Listen for phone/browser Back button (popstate)
+  useEffect(() => {
+    const handlePopState = (event) => {
+      if (event.state) {
+        if (event.state.modal !== 'preview') {
+          setPreviewDoc(null);
+        }
+        if (event.state.tab) {
+          setActiveTab(event.state.tab);
+        }
+      } else {
+        setPreviewDoc(null);
+        setActiveTab(user?.role === 'admin' ? 'admin' : 'dashboard');
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [user]);
 
   // Restore existing session on refresh
   useEffect(() => {
@@ -192,6 +236,7 @@ const [newRes, setNewRes] = useState({ course: 'BCA', branch: 'General', semeste
       .single();
 
     if (!error && profile) {
+      const defaultTab = profile.role === 'admin' ? 'admin' : 'dashboard';
       setUser({
         id: authUser.id,
         email: authUser.email,
@@ -202,7 +247,11 @@ const [newRes, setNewRes] = useState({ course: 'BCA', branch: 'General', semeste
         semester: profile.semester,
         studentCode: profile.student_code,
       });
-      setActiveTab(profile.role === 'admin' ? 'admin' : 'dashboard');
+
+      const hashTab = window.location.hash.replace('#', '');
+      const initialTab = hashTab || defaultTab;
+      setActiveTab(initialTab);
+      window.history.replaceState({ tab: initialTab, modal: null }, '', `#${initialTab}`);
     }
   };
 
@@ -256,7 +305,7 @@ const [newRes, setNewRes] = useState({ course: 'BCA', branch: 'General', semeste
     );
   }, [user, resources]);
 
- const filteredResources = useMemo(() => {
+  const filteredResources = useMemo(() => {
     return studentResources.filter(r => {
       const matchesType = resFilter === 'All' || r.type === resFilter;
       const matchesUnit = unitFilter === 'All' || String(r.unit || '') === unitFilter;
@@ -364,7 +413,8 @@ const [newRes, setNewRes] = useState({ course: 'BCA', branch: 'General', semeste
 
     let fileUrl = '';
     if (pdfFile) {
-      const filePath = `${newRes.course}/${newRes.semester}/${Date.now()}-${pdfFile.name}`;
+      const safeName = pdfFile.name.replace(/[^a-zA-Z0-9.-]/g, '_');
+      const filePath = `${newRes.course}/${newRes.semester}/${Date.now()}-${safeName}`;
       const { error: uploadError } = await supabase.storage
         .from('academic-pdfs')
         .upload(filePath, pdfFile);
@@ -580,7 +630,7 @@ const [newRes, setNewRes] = useState({ course: 'BCA', branch: 'General', semeste
   // ==========================================
   // AUTHENTICATED DASHBOARD SHELL
   // ==========================================
- const navItems = user.role === 'admin'
+  const navItems = user.role === 'admin'
     ? [
         { id: 'admin', label: 'Admin Console', icon: ShieldCheck },
         { id: 'pending', label: 'Pending AI Updates', icon: Sparkles },
@@ -623,7 +673,7 @@ const [newRes, setNewRes] = useState({ course: 'BCA', branch: 'General', semeste
             return (
               <button
                 key={item.id}
-                onClick={() => { setActiveTab(item.id); setSidebarOpen(false); }}
+                onClick={() => navigateTo(item.id)}
                 className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition ${activeTab === item.id ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800'}`}
               >
                 <Icon className="w-4 h-4" /> {item.label}
@@ -648,7 +698,7 @@ const [newRes, setNewRes] = useState({ course: 'BCA', branch: 'General', semeste
           <button onClick={() => setDarkMode(!darkMode)} className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">
             {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
           </button>
-          <button onClick={async () => { await supabase.auth.signOut(); setUser(null); }} className="flex items-center gap-2 text-xs text-slate-400 hover:text-white">
+          <button onClick={async () => { await supabase.auth.signOut(); setUser(null); window.history.replaceState(null, '', window.location.pathname); }} className="flex items-center gap-2 text-xs text-slate-400 hover:text-white">
             <LogOut className="w-4 h-4" /> Sign Out
           </button>
         </div>
@@ -703,7 +753,7 @@ const [newRes, setNewRes] = useState({ course: 'BCA', branch: 'General', semeste
               <div>
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="font-bold text-base">Your Recent {user.course} Sem {user.semester} Resources</h3>
-                  <button onClick={() => setActiveTab('resources')} className="text-xs text-blue-600 hover:underline font-medium">View all →</button>
+                  <button onClick={() => navigateTo('resources')} className="text-xs text-blue-600 hover:underline font-medium">View all →</button>
                 </div>
                 {studentResources.length === 0 ? (
                   <div className="p-6 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center text-sm text-slate-500">
@@ -718,7 +768,7 @@ const [newRes, setNewRes] = useState({ course: 'BCA', branch: 'General', semeste
                           <div className="font-semibold text-sm mt-1.5">{doc.title}</div>
                           <div className="text-xs text-slate-500">{doc.subject} ({doc.code}) • {doc.session}</div>
                         </div>
-                        <button onClick={() => setPreviewDoc(doc)} className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-100 dark:hover:bg-blue-900/40">
+                        <button onClick={() => openPreview(doc)} className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-100 dark:hover:bg-blue-900/40">
                           <Eye className="w-4 h-4" />
                         </button>
                       </div>
@@ -793,7 +843,7 @@ const [newRes, setNewRes] = useState({ course: 'BCA', branch: 'General', semeste
                       <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800">
                         <span className="text-xs text-slate-400">{doc.pages} • {doc.size}</span>
                         <div className="flex gap-2">
-                          <button onClick={() => setPreviewDoc(doc)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700">
+                          <button onClick={() => openPreview(doc)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700">
                             <Eye className="w-3.5 h-3.5" /> View
                           </button>
                           {doc.fileUrl && (
@@ -814,8 +864,10 @@ const [newRes, setNewRes] = useState({ course: 'BCA', branch: 'General', semeste
               )}
             </div>
           )}
-{/* AI UNIT QUIZ */}
+
+          {/* AI UNIT QUIZ */}
           {activeTab === 'quiz' && <UnitQuizTab user={user} resources={resources} />}
+
           {/* STUDY PLANNER */}
           {activeTab === 'planner' && (
             <div className="max-w-2xl space-y-4">
@@ -995,7 +1047,7 @@ const [newRes, setNewRes] = useState({ course: 'BCA', branch: 'General', semeste
                 <span className="text-xs font-semibold text-blue-600">{previewDoc.type} • {previewDoc.code}</span>
                 <h3 className="font-bold text-lg">{previewDoc.title}</h3>
               </div>
-              <button onClick={() => setPreviewDoc(null)} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"><X className="w-5 h-5" /></button>
+              <button onClick={closePreview} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800"><X className="w-5 h-5" /></button>
             </div>
             {previewDoc.fileUrl ? (
               <iframe

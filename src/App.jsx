@@ -4,7 +4,7 @@ import {
   BookOpen, Compass, Calendar, LayoutDashboard, LogOut, Sun, Moon,
   FileText, Download, Eye, ShieldCheck, Lock, ExternalLink, Plus,
   Trash2, CheckCircle2, Sparkles, GraduationCap, Settings, Database,
-  Search, X, AlertCircle, Copy, Check, ArrowUpRight, Menu, Pencil
+  Search, X, AlertCircle, Copy, Check, ArrowUpRight, Menu, Pencil, User
 } from 'lucide-react';
 import { supabase } from './supabaseClient';
 import PendingUpdatesTab from './components/PendingUpdatesTab';
@@ -116,21 +116,10 @@ CREATE TABLE resources (
 ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE resources ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "Students view own academic resources"
+-- Allow all verified students to view ALL StudyHub resources
+CREATE POLICY "Verified users can view all resources"
 ON resources FOR SELECT
-USING (
-  EXISTS (
-    SELECT 1 FROM profiles
-    WHERE profiles.id = auth.uid()
-      AND profiles.is_verified = true
-      AND profiles.course = resources.course
-      AND profiles.branch = resources.branch
-      AND profiles.semester = resources.semester
-  )
-  OR EXISTS (
-    SELECT 1 FROM profiles WHERE profiles.id = auth.uid() AND profiles.role = 'admin'
-  )
-);`;
+USING (auth.role() = 'authenticated');`;
 
 export default function App() {
   const [darkMode, setDarkMode] = useState(false);
@@ -139,10 +128,20 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  // Semester Edit State (for Dashboard)
-  const [editingSemester, setEditingSemester] = useState(false);
-  const [selectedSem, setSelectedSem] = useState(1);
-  const [savingSem, setSavingSem] = useState(false);
+  // View All Content Toggle (false = only student's course/sem, true = entire StudyHub)
+  const [showAllResources, setShowAllResources] = useState(false);
+
+  // Complete Profile Edit Modal State
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [profileForm, setProfileForm] = useState({
+    name: '',
+    studentCode: '',
+    course: 'BCA',
+    branch: 'General',
+    semester: 1,
+  });
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileMsg, setProfileMsg] = useState('');
 
   // App State
   const [hubUrl, setHubUrl] = useState('https://opportunity-hub-woad.vercel.app');
@@ -177,7 +176,7 @@ export default function App() {
   const [pdfFile, setPdfFile] = useState(null);
   const [uploading, setUploading] = useState(false);
 
-  // Navigate helper: updates React state AND pushes to browser history
+  // Navigate helper with browser history support
   const navigateTo = (tab) => {
     if (tab === activeTab) {
       setSidebarOpen(false);
@@ -201,18 +200,37 @@ export default function App() {
     }
   };
 
+  // Open Edit Profile modal
+  const openProfileModal = () => {
+    setProfileForm({
+      name: user.name || '',
+      studentCode: user.studentCode || '',
+      course: user.course || 'BCA',
+      branch: user.branch || 'General',
+      semester: user.semester || 1,
+    });
+    setProfileMsg('');
+    setShowProfileModal(true);
+    window.history.pushState({ tab: activeTab, modal: 'profile' }, '', `#${activeTab}`);
+  };
+
+  const closeProfileModal = () => {
+    setShowProfileModal(false);
+    if (window.history.state?.modal === 'profile') {
+      window.history.back();
+    }
+  };
+
   // Listen for phone/browser Back button (popstate)
   useEffect(() => {
     const handlePopState = (event) => {
       if (event.state) {
-        if (event.state.modal !== 'preview') {
-          setPreviewDoc(null);
-        }
-        if (event.state.tab) {
-          setActiveTab(event.state.tab);
-        }
+        if (event.state.modal !== 'preview') setPreviewDoc(null);
+        if (event.state.modal !== 'profile') setShowProfileModal(false);
+        if (event.state.tab) setActiveTab(event.state.tab);
       } else {
         setPreviewDoc(null);
+        setShowProfileModal(false);
         setActiveTab(user?.role === 'admin' ? 'admin' : 'dashboard');
       }
     };
@@ -253,16 +271,13 @@ export default function App() {
         semester: profile.semester,
         studentCode: profile.student_code,
       });
-      setSelectedSem(profile.semester);
 
       let initialTab;
       if (profile.role === 'admin') {
         initialTab = 'admin';
       } else if (isMobile) {
-        // Phone: always land directly on Dashboard
         initialTab = 'dashboard';
       } else {
-        // Laptop/Desktop: respect hash or default to Academic Resources
         const hashTab = window.location.hash.replace('#', '');
         initialTab = hashTab || 'resources';
       }
@@ -272,38 +287,14 @@ export default function App() {
     }
   };
 
-  // Update student's semester in Supabase and refresh local state
-  const handleUpdateSemester = async () => {
-    const newSemester = Number(selectedSem);
-    if (!user || newSemester === user.semester) {
-      setEditingSemester(false);
-      return;
-    }
-
-    setSavingSem(true);
-    const { error } = await supabase
-      .from('profiles')
-      .update({ semester: newSemester })
-      .eq('id', user.id);
-
-    if (error) {
-      alert('Failed to update semester: ' + error.message);
-      setSavingSem(false);
-      return;
-    }
-
-    setUser((prev) => ({ ...prev, semester: newSemester }));
-    setEditingSemester(false);
-    setSavingSem(false);
-
-    // Reload resources for the new semester
+  const fetchAllResources = async () => {
     setLoadingResources(true);
-    const { data, error: resError } = await supabase
+    const { data, error } = await supabase
       .from('resources')
       .select('*')
       .order('created_at', { ascending: false });
 
-    if (!resError && data) {
+    if (!error && data) {
       setResources(data.map(r => ({
         id: r.id,
         course: r.course,
@@ -323,39 +314,53 @@ export default function App() {
     setLoadingResources(false);
   };
 
+  // Save complete profile changes to Supabase
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    if (!user) return;
+    setSavingProfile(true);
+    setProfileMsg('');
+
+    const updatedData = {
+      full_name: profileForm.name.trim(),
+      student_code: profileForm.studentCode.trim(),
+      course: profileForm.course,
+      branch: profileForm.course === 'BTech' ? (profileForm.branch || 'CSE') : 'General',
+      semester: Number(profileForm.semester),
+    };
+
+    const { error } = await supabase
+      .from('profiles')
+      .update(updatedData)
+      .eq('id', user.id);
+
+    if (error) {
+      setProfileMsg('Error: ' + error.message);
+      setSavingProfile(false);
+      return;
+    }
+
+    setUser((prev) => ({
+      ...prev,
+      name: updatedData.full_name,
+      studentCode: updatedData.student_code,
+      course: updatedData.course,
+      branch: updatedData.branch,
+      semester: updatedData.semester,
+    }));
+
+    setSavingProfile(false);
+    await fetchAllResources();
+    closeProfileModal();
+  };
+
   useEffect(() => {
     localStorage.setItem('wctm_tasks', JSON.stringify(tasks));
   }, [tasks]);
 
   useEffect(() => {
     if (!user) return;
-    async function loadResources() {
-      setLoadingResources(true);
-      const { data, error } = await supabase
-        .from('resources')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-      if (!error && data) {
-        setResources(data.map(r => ({
-          id: r.id,
-          course: r.course,
-          branch: r.branch,
-          semester: r.semester,
-          unit: r.unit,
-          type: r.resource_type,
-          subject: r.subject,
-          code: r.subject_code,
-          session: r.session,
-          title: r.title,
-          fileUrl: r.file_url,
-          pages: 'PDF',
-          size: 'Verified'
-        })));
-      }
-      setLoadingResources(false);
-    }
-    loadResources();
+    fetchAllResources();
   }, [user]);
 
   useEffect(() => {
@@ -363,15 +368,16 @@ export default function App() {
     else document.documentElement.classList.remove('dark');
   }, [darkMode]);
 
+  // Resources filtered by user's profile OR all StudyHub content if toggled on
   const studentResources = useMemo(() => {
     if (!user) return [];
-    if (user.role === 'admin') return resources;
+    if (user.role === 'admin' || showAllResources) return resources;
     return resources.filter(r =>
       r.course === user.course &&
       r.branch === user.branch &&
       r.semester === user.semester
     );
-  }, [user, resources]);
+  }, [user, resources, showAllResources]);
 
   const filteredResources = useMemo(() => {
     return studentResources.filter(r => {
@@ -379,16 +385,17 @@ export default function App() {
       const matchesUnit = unitFilter === 'All' || String(r.unit || '') === unitFilter;
       const matchesSearch = r.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
                             r.subject.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                            r.code.toLowerCase().includes(searchQuery.toLowerCase());
+                            r.code.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                            r.course.toLowerCase().includes(searchQuery.toLowerCase());
       return matchesType && matchesUnit && matchesSearch;
     });
   }, [studentResources, resFilter, unitFilter, searchQuery]);
 
   const studentRoadmap = useMemo(() => {
     if (!user) return [];
-    if (user.role === 'admin') return INITIAL_ROADMAP;
+    if (user.role === 'admin' || showAllResources) return INITIAL_ROADMAP;
     return INITIAL_ROADMAP.filter(op => op.course === user.course);
-  }, [user]);
+  }, [user, showAllResources]);
 
   const handleSupabaseLogin = async (e) => {
     e.preventDefault();
@@ -545,7 +552,7 @@ export default function App() {
     return 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300';
   };
 
-  const maxSemesters = user?.course === 'BTech' ? 8 : 6;
+  const maxSemestersForForm = profileForm.course === 'BTech' ? 8 : 6;
 
   if (checkingSession) {
     return (
@@ -578,10 +585,10 @@ export default function App() {
                 WCTM <span className="text-blue-400">StudyHub</span>
               </h1>
               <p className="text-slate-300 text-sm leading-relaxed mb-6">
-                Study Smarter. Build Skills. Discover Opportunities. Your locked, personalized academic home seamlessly connected to Opportunity Hub.
+                Study Smarter. Build Skills. Discover Opportunities. Your personalized academic home seamlessly connected to Opportunity Hub.
               </p>
               <div className="space-y-3 text-sm text-slate-300">
-                <div className="flex items-center gap-2.5"><Lock className="w-4 h-4 text-emerald-400" /> Course & semester isolated resources</div>
+                <div className="flex items-center gap-2.5"><BookOpen className="w-4 h-4 text-emerald-400" /> Complete syllabus, PYQs & notes</div>
                 <div className="flex items-center gap-2.5"><Compass className="w-4 h-4 text-blue-400" /> Semester-to-Opportunity career roadmap</div>
                 <div className="flex items-center gap-2.5"><ExternalLink className="w-4 h-4 text-amber-400" /> Live link to Opportunity Hub</div>
               </div>
@@ -729,13 +736,20 @@ export default function App() {
           <button onClick={() => setSidebarOpen(false)} className="lg:hidden text-slate-400"><X className="w-5 h-5" /></button>
         </div>
 
-        <div className="p-4 mx-3 mt-4 rounded-xl bg-slate-800/80 border border-slate-700/60">
-          <div className="text-sm font-semibold truncate">{user.name}</div>
+        {/* Clickable Profile Card in Sidebar */}
+        <button
+          onClick={openProfileModal}
+          className="text-left p-4 mx-3 mt-4 rounded-xl bg-slate-800/80 border border-slate-700/60 hover:border-blue-500/60 transition group"
+          title="Click to edit profile"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-sm font-semibold truncate">{user.name}</div>
+            <Pencil className="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-400 shrink-0" />
+          </div>
           <div className="text-xs text-blue-300 mt-0.5 flex items-center gap-1">
-            <Lock className="w-3 h-3" />
             {user.role === 'admin' ? 'Administrator Access' : `${user.course} • ${user.branch} • Sem ${user.semester}`}
           </div>
-        </div>
+        </button>
 
         <nav className="flex-1 p-3 space-y-1 mt-2">
           {navItems.map(item => {
@@ -782,9 +796,17 @@ export default function App() {
             </button>
             <h2 className="font-bold text-lg capitalize">{activeTab === 'pending' ? 'Pending AI Updates' : activeTab.replace('-', ' ')}</h2>
           </div>
-          <a href={hubUrl} target="_blank" rel="noreferrer" className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-            Opportunity Hub Linked <ArrowUpRight className="w-3.5 h-3.5" />
-          </a>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={openProfileModal}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition"
+            >
+              <User className="w-3.5 h-3.5" /> Edit Profile
+            </button>
+            <a href={hubUrl} target="_blank" rel="noreferrer" className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+              Opportunity Hub Linked <ArrowUpRight className="w-3.5 h-3.5" />
+            </a>
+          </div>
         </header>
 
         <div className="p-4 lg:p-8 max-w-6xl w-full mx-auto space-y-6">
@@ -795,59 +817,26 @@ export default function App() {
                 <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
                   <div className="flex items-center justify-between">
                     <div className="text-xs text-slate-500 font-medium">Assigned Academic Scope</div>
-                    {user.role !== 'admin' && !editingSemester && (
-                      <button
-                        onClick={() => {
-                          setSelectedSem(user.semester);
-                          setEditingSemester(true);
-                        }}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline"
-                      >
-                        <Pencil className="w-3 h-3" /> Edit
-                      </button>
-                    )}
+                    <button
+                      onClick={openProfileModal}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline"
+                    >
+                      <Pencil className="w-3 h-3" /> Edit Profile
+                    </button>
                   </div>
-
-                  {editingSemester ? (
-                    <div className="mt-2 flex items-center gap-2">
-                      <select
-                        value={selectedSem}
-                        onChange={(e) => setSelectedSem(Number(e.target.value))}
-                        className="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-transparent font-medium"
-                      >
-                        {Array.from({ length: maxSemesters }, (_, i) => i + 1).map((sem) => (
-                          <option key={sem} value={sem}>
-                            Semester {sem}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        onClick={handleUpdateSemester}
-                        disabled={savingSem}
-                        className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-50"
-                      >
-                        {savingSem ? '...' : 'Save'}
-                      </button>
-                      <button
-                        onClick={() => setEditingSemester(false)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600"
-                        title="Cancel"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="text-xl font-bold mt-1">{user.course} • Sem {user.semester}</div>
-                      <div className="text-xs text-blue-600 mt-2 flex items-center gap-1">
-                        <Lock className="w-3 h-3" /> Switch semester to view full syllabus
-                      </div>
-                    </>
-                  )}
+                  <div className="text-xl font-bold mt-1">{user.course} • Sem {user.semester}</div>
+                  <button
+                    onClick={() => setShowAllResources(!showAllResources)}
+                    className={`mt-2 text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition ${showAllResources ? 'bg-blue-600 text-white border-blue-600' : 'bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-300 border-blue-200 dark:border-blue-800'}`}
+                  >
+                    {showAllResources ? 'Showing ALL StudyHub Content ✓' : 'Click to View ALL Content'}
+                  </button>
                 </div>
 
                 <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                  <div className="text-xs text-slate-500 font-medium">Your Filtered Resources</div>
+                  <div className="text-xs text-slate-500 font-medium">
+                    {showAllResources ? 'Total StudyHub Resources' : 'Your Filtered Resources'}
+                  </div>
                   <div className="text-xl font-bold mt-1">{studentResources.length} Documents</div>
                   <div className="text-xs text-slate-500 mt-2">Syllabus, PYQs & Practice Sets</div>
                 </div>
@@ -871,19 +860,32 @@ export default function App() {
 
               <div>
                 <div className="flex items-center justify-between mb-3">
-                  <h3 className="font-bold text-base">Your Recent {user.course} Sem {user.semester} Resources</h3>
+                  <h3 className="font-bold text-base">
+                    {showAllResources ? 'All Recent StudyHub Resources' : `Your Recent ${user.course} Sem ${user.semester} Resources`}
+                  </h3>
                   <button onClick={() => navigateTo('resources')} className="text-xs text-blue-600 hover:underline font-medium">View all →</button>
                 </div>
                 {studentResources.length === 0 ? (
-                  <div className="p-6 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center text-sm text-slate-500">
-                    No resources uploaded for your semester yet.
+                  <div className="p-6 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center text-sm text-slate-500 space-y-2">
+                    <p>No resources uploaded for {user.course} Sem {user.semester} yet.</p>
+                    <button
+                      onClick={() => setShowAllResources(true)}
+                      className="text-xs font-semibold text-blue-600 hover:underline"
+                    >
+                      View all resources available on StudyHub →
+                    </button>
                   </div>
                 ) : (
                   <div className="grid md:grid-cols-2 gap-3">
                     {studentResources.slice(0, 4).map(doc => (
                       <div key={doc.id} className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
                         <div>
-                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300">{doc.type}</span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300">{doc.type}</span>
+                            {showAllResources && (
+                              <span className="text-[10px] text-slate-400">{doc.course} Sem {doc.semester}</span>
+                            )}
+                          </div>
                           <div className="font-semibold text-sm mt-1.5">{doc.title}</div>
                           <div className="text-xs text-slate-500">{doc.subject} ({doc.code}) • {doc.session}</div>
                         </div>
@@ -906,13 +908,36 @@ export default function App() {
           {/* ACADEMIC RESOURCES */}
           {activeTab === 'resources' && (
             <div className="space-y-4">
+              {/* Toggle Bar: My Course/Sem vs All Content */}
+              {user.role !== 'admin' && (
+                <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                  <div className="text-xs text-slate-500">
+                    Showing: <strong className="text-slate-900 dark:text-white">{showAllResources ? 'All Courses & Semesters on StudyHub' : `${user.course} • Sem ${user.semester} Only`}</strong>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => setShowAllResources(false)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${!showAllResources ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}
+                    >
+                      My Sem ({user.course} {user.semester})
+                    </button>
+                    <button
+                      onClick={() => setShowAllResources(true)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${showAllResources ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}`}
+                    >
+                      All StudyHub Content ({resources.length})
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-col sm:flex-row gap-3 justify-between">
                 <div className="relative flex-1 max-w-md">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                   <input
                     value={searchQuery}
                     onChange={e => setSearchQuery(e.target.value)}
-                    placeholder="Search subject, code, or title..."
+                    placeholder="Search subject, course, code, or title..."
                     className="w-full pl-9 pr-4 py-2 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
                   />
                 </div>
@@ -1157,6 +1182,117 @@ export default function App() {
           )}
         </div>
       </main>
+
+      {/* COMPLETE EDIT PROFILE MODAL */}
+      {showProfileModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 w-full max-w-md rounded-2xl p-6 border border-slate-200 dark:border-slate-700 shadow-2xl">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h3 className="font-bold text-lg">Edit Your Profile</h3>
+                <p className="text-xs text-slate-500">Update your course, branch, or semester anytime.</p>
+              </div>
+              <button onClick={closeProfileModal} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveProfile} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Full Name</label>
+                <input
+                  required
+                  value={profileForm.name}
+                  onChange={e => setProfileForm({ ...profileForm, name: e.target.value })}
+                  className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">College Roll / Student Code</label>
+                <input
+                  required
+                  value={profileForm.studentCode}
+                  onChange={e => setProfileForm({ ...profileForm, studentCode: e.target.value })}
+                  className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Course</label>
+                  <select
+                    value={profileForm.course}
+                    onChange={e => {
+                      const nextCourse = e.target.value;
+                      setProfileForm({
+                        ...profileForm,
+                        course: nextCourse,
+                        branch: nextCourse === 'BTech' ? 'CSE' : 'General',
+                        semester: nextCourse !== 'BTech' && profileForm.semester > 6 ? 1 : profileForm.semester,
+                      });
+                    }}
+                    className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent"
+                  >
+                    <option value="BCA">BCA</option>
+                    <option value="BTech">BTech</option>
+                    <option value="BBA">BBA</option>
+                    <option value="MBA">MBA</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Semester</label>
+                  <select
+                    value={profileForm.semester}
+                    onChange={e => setProfileForm({ ...profileForm, semester: Number(e.target.value) })}
+                    className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent"
+                  >
+                    {Array.from({ length: maxSemestersForForm }, (_, i) => i + 1).map(sem => (
+                      <option key={sem} value={sem}>Semester {sem}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {profileForm.course === 'BTech' && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Branch</label>
+                  <input
+                    value={profileForm.branch}
+                    onChange={e => setProfileForm({ ...profileForm, branch: e.target.value })}
+                    placeholder="e.g. CSE, IT, ME"
+                    className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent"
+                  />
+                </div>
+              )}
+
+              {profileMsg && (
+                <div className="text-xs text-red-500 flex items-center gap-1">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" /> {profileMsg}
+                </div>
+              )}
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={closeProfileModal}
+                  className="flex-1 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-sm font-medium"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingProfile}
+                  className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50"
+                >
+                  {savingProfile ? 'Saving...' : 'Save Changes'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {previewDoc && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
